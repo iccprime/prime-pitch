@@ -1,8 +1,10 @@
 import { P1 } from "./p1.js";
 import { P2 } from "./p2.js";
 import { P3 } from "./p3.js";
+import { P4 } from "./p4.js";
+import { P5 } from "./p5.js";
 
-export const PLAYERS = [...P1, ...P2, ...P3];
+export const PLAYERS = [...P1, ...P2, ...P3, ...P4, ...P5];
 
 export const TEAM_COLORS = {
   MI:   { bg: "#004BA0", fg: "#FFFFFF", ring: "#29B6F6" },
