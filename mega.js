@@ -1,4 +1,4 @@
-import { esc, randId, tg, cardPngUrl, sendCardPhoto } from "./data.js";
+import { esc, randId, tg, cardPngUrl, sendCardPhoto, delMsg } from "./data.js";
 import { MEGA_POOL, POOL_MAP, FRANCHISES, countRoles, getCoachTip, maxSafeBid, simulateMatch } from "./mega_sim.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
