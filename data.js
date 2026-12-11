@@ -3,22 +3,23 @@ import { P1 } from "./p1.js";
 export const PLAYERS = [...P1];
 
 export const TEAM_COLORS = {
-  MI:   { bg: "#004BA0", fg: "#FFFFFF" },
-  CSK:  { bg: "#F9CD05", fg: "#111111" },
-  RCB:  { bg: "#D5152C", fg: "#FFFFFF" },
-  KKR:  { bg: "#3A225D", fg: "#F7D54E" },
-  SRH:  { bg: "#F26522", fg: "#FFFFFF" },
-  RR:   { bg: "#EA1A85", fg: "#FFFFFF" },
-  DC:   { bg: "#0078BC", fg: "#FFFFFF" },
-  DD:   { bg: "#004C93", fg: "#FFFFFF" },
-  PBKS: { bg: "#DD1F2D", fg: "#FFFFFF" },
-  GT:   { bg: "#1B2133", fg: "#D4AF37" },
-  LSG:  { bg: "#00AEEF", fg: "#0A192F" },
-  RPS:  { bg: "#6F2DA8", fg: "#FFFFFF" },
-  GL:   { bg: "#E04F16", fg: "#FFFFFF" },
-  PWI:  { bg: "#008080", fg: "#FFFFFF" },
-  DCG:  { bg: "#366293", fg: "#FFFFFF" },
-  KTK:  { bg: "#F28500", fg: "#FFFFFF" }
+  MI:   { bg: "#004BA0", fg: "#FFFFFF", ring: "#29B6F6" },
+  CSK:  { bg: "#F9CD05", fg: "#111111", ring: "#FFE047" },
+  RCB:  { bg: "#C8102E", fg: "#FFFFFF", ring: "#FF5252" },
+  KKR:  { bg: "#3A225D", fg: "#F7D54E", ring: "#B388FF" },
+  SRH:  { bg: "#F26522", fg: "#FFFFFF", ring: "#FF9E80" },
+  RR:   { bg: "#EA1A85", fg: "#FFFFFF", ring: "#FF80AB" },
+  DC:   { bg: "#0078BC", fg: "#FFFFFF", ring: "#40C4FF" },
+  DD:   { bg: "#1C2951", fg: "#FF3D57", ring: "#FF5252" },
+  PBKS: { bg: "#DD1F2D", fg: "#FFFFFF", ring: "#FF6E40" },
+  KXIP: { bg: "#B71C1C", fg: "#E0E0E0", ring: "#CFD8DC" },
+  GT:   { bg: "#1B2133", fg: "#D4AF37", ring: "#FFD54F" },
+  LSG:  { bg: "#00AEEF", fg: "#0A192F", ring: "#00E5FF" },
+  RPS:  { bg: "#6F2DA8", fg: "#FFFFFF", ring: "#CE93D8" },
+  GL:   { bg: "#E04F16", fg: "#FFFFFF", ring: "#FFAB40" },
+  PWI:  { bg: "#00796B", fg: "#FFFFFF", ring: "#4DB6AC" },
+  DCG:  { bg: "#2C4C7E", fg: "#E0E0E0", ring: "#90CAF9" },
+  KTK:  { bg: "#F57C00", fg: "#FFFFFF", ring: "#FFCC80" }
 };
 
 export const esc = (s = "") =>
@@ -46,19 +47,16 @@ export async function tg(env, method, body) {
 }
 
 export function cardPngUrl(origin, path) {
-  const svgUrl = `${origin}${path}`;
-  return `https://wsrv.nl/?url=${encodeURIComponent(svgUrl)}&output=png&n=-1`;
+  return `https://wsrv.nl/?url=${encodeURIComponent(origin + path)}&output=png&n=-1`;
 }
 
 export async function sendCardPhoto(env, chatId, pngUrl, caption, replyMarkup, fallbackText, replyToId = null) {
   const payload = { chat_id: chatId, photo: pngUrl, caption, parse_mode: "HTML" };
   if (replyMarkup) payload.reply_markup = replyMarkup;
   if (replyToId) payload.reply_to_message_id = replyToId;
-
   const res = await tg(env, "sendPhoto", payload);
   if (res && res.ok) return res;
 
-  // Automatic clean text fallback if image proxy ever hiccups
   const fb = { chat_id: chatId, text: fallbackText, parse_mode: "HTML" };
   if (replyMarkup) fb.reply_markup = replyMarkup;
   if (replyToId) fb.reply_to_message_id = replyToId;
@@ -93,5 +91,4 @@ export async function recordWin(env, chatId, userId, name, pts, ms, streak) {
         updated_at = excluded.updated_at
     `).bind(userId, name, pts, ms, ms, streak, now)
   ]);
-  }
-  
+            }
