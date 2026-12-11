@@ -95,10 +95,6 @@ function liveBidKeyboard(lot) {
       { text: `➕ +50L • ${fmtCr(lot.bid + 0.5)}`, callback_data: `mg:bid:${lot.lotId}:0.5` },
       { text: `➕ +1 Cr • ${fmtCr(lot.bid + 1)}`, callback_data: `mg:bid:${lot.lotId}:1` }
     ]);
-    rows.push([
-      { text: `🔥 +2 Cr • ${fmtCr(lot.bid + 2)}`, callback_data: `mg:bid:${lot.lotId}:2` },
-      { text: `🚀 +5 Cr • ${fmtCr(lot.bid + 5)}`, callback_data: `mg:bid:${lot.lotId}:5` }
-    ]);
   }
   rows.push([
     { text: "💼 My Purse & Squad", callback_data: "mg:purse" },
