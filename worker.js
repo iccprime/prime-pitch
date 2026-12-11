@@ -376,9 +376,9 @@ export default {
       if (url.pathname === "/img/mega/rules") {
         return new Response(renderMegaRulesSvg(), { headers: { "Content-Type": "image/svg+xml" } });
       }
-      if (url.pathname === "/img/mega/player") {
+            if (url.pathname === "/img/mega/player") {
         const p = POOL_MAP[parseInt(q.get("id") || "1", 10)] || Object.values(POOL_MAP)[0];
-        return new Response(renderMegaPlayerSvg(p, q.get("lot") || "1", q.get("tot") || "260"), { headers: { "Content-Type": "image/svg+xml" } });
+        return new Response(await renderMegaPlayerSvg(p, q.get("lot") || "1", q.get("tot") || "260"), { headers: { "Content-Type": "image/svg+xml" } });
       }
       if (url.pathname === "/img/mega/sold") {
         const svg = await renderMegaSoldSvg(q.get("team") || "MI", q.get("name") || "Player", q.get("price") || "2", q.get("mgr") || "Manager");
