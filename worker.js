@@ -25,6 +25,28 @@ function rankingsKeyboard(scope, metric) {
   };
 }
 
+async function buildRankingsCaption(env, scope, metric, chatId) {
+  const orderCol = metric === "fast" ? "fastest_ms ASC" : metric === "streak" ? "best_streak DESC, points DESC" : "points DESC, solved DESC";
+  const whereFast = metric === "fast" ? "AND fastest_ms > 0" : "";
+  const sql = scope === "global"
+    ? `SELECT name, points, solved, fastest_ms, best_streak FROM global_stats WHERE 1=1 ${whereFast} ORDER BY ${orderCol} LIMIT 10`
+    : `SELECT name, points, solved, fastest_ms, best_streak FROM group_stats WHERE chat_id = ? ${whereFast} ORDER BY ${orderCol} LIMIT 10`;
+
+  const { results } = await (scope === "global" ? env.DB.prepare(sql) : env.DB.prepare(sql).bind(chatId)).all();
+  const title = `🏆 <b>PRIME PITCH • ${scope === "global" ? "WORLDWIDE" : "GROUP"} TABLE</b>`;
+  if (!results || !results.length) return `${title}\n<i>No players yet! Type /journey to claim #1.</i>`;
+
+  const medals = ["🥇", "🥈", "🥉"];
+  const lines = results.map((r, i) => {
+    const tag = medals[i] || `<b>${i + 1}.</b>`;
+    const val = metric === "fast"
+      ? `<b>${(r.fastest_ms / 1000).toFixed(1)}s</b>`
+      : metric === "streak" ? `🔥 <b>${r.best_streak}</b>` : `<b>${r.points} pts</b>`;
+    return `${tag} ${esc(r.name)} — ${val} (${r.solved} solved)`;
+  });
+  return `${title}\n<blockquote>${lines.join("\n")}</blockquote>`;
+}
+
 async function pickPlayer(env, chatId) {
   const hist = await env.DB.prepare("SELECT recent_json FROM journey_history WHERE chat_id = ?").bind(chatId).first();
   let recent = [];
@@ -54,11 +76,10 @@ async function startJourney(env, origin, chatId, replyToId = null) {
   const idx = await pickPlayer(env, chatId);
   const p = PLAYERS[idx];
   const roundId = randId();
-  const now = Date.now();
 
   const ins = await env.DB.prepare(
     "INSERT OR IGNORE INTO journey_games (chat_id, round_id, player_idx, hint_used, started_at) VALUES (?, ?, ?, 0, ?)"
-  ).bind(chatId, roundId, idx, now).run();
+  ).bind(chatId, roundId, idx, Date.now()).run();
   if (!ins.meta || ins.meta.changes !== 1) {
     return await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ?").bind(chatId).first();
   }
@@ -102,14 +123,14 @@ async function handleSetup(env, origin) {
   await tg(env, "setMyCommands", {
     commands: [
       { command: "journey", description: "Play IPL Journey visual quiz" },
-      { command: "profile", description: "View your esports stat card" },
-      { command: "rankings", description: "Group & Worldwide leaderboard" },
-      { command: "endround", description: "Admin: end current round" },
-      { command: "arena", description: "Commands & scoring guide" }
+      { command: "pcard", description: "View your esports stat card" },
+      { command: "ptable", description: "Group & Worldwide leaderboard" },
+      { command: "endjourney", description: "Admin: end current round" },
+      { command: "pitch", description: "Commands & scoring guide" }
     ]
   });
 
-  return new Response(`✅ PRIME PITCH is LIVE!\n\nPlayers loaded: ${PLAYERS.length}\nWebhook: ${JSON.stringify(wh)}`, {
+  return new Response(`✅ PRIME PITCH V2 (Style A) is LIVE!\n\nPlayers loaded: ${PLAYERS.length}\nWebhook: ${JSON.stringify(wh)}`, {
     headers: { "Content-Type": "text/plain; charset=utf-8" }
   });
 }
@@ -122,15 +143,15 @@ async function handleMessage(env, origin, msg) {
   const text = msg.text.trim();
   const cmd = text.split(/\s+/)[0].toLowerCase().split("@")[0];
 
-  if (cmd === "/start" || cmd === "/arena" || cmd === "/help") {
+  if (cmd === "/start" || cmd === "/pitch") {
     return tg(env, "sendMessage", {
       chat_id: chatId, parse_mode: "HTML",
       text:
         `🏏 <b>PRIME PITCH ARENA</b>\n━━━━━━━━━━━━━━━━\n` +
         `• /journey — Guess the cricketer by IPL Journey\n` +
-        `• /profile — Your esports stat card (or reply to scout)\n` +
-        `• /rankings — Group & Worldwide Leaderboard\n` +
-        `• /endround — Force-end active round (Admins)\n\n` +
+        `• /pcard — Your esports stat card (or reply to scout)\n` +
+        `• /ptable — Group & Worldwide Leaderboard\n` +
+        `• /endjourney — Force-end active round (Admins)\n\n` +
         `⚡ <b>Speed Points:</b> &lt;10s: <b>+50</b> | &lt;20s: <b>+30</b> | &lt;30s: <b>+20</b> | 30s+: <b>+10</b>\n` +
         `🔥 <b>Hot Streak:</b> +10 bonus pts per consecutive win!`
     });
@@ -141,25 +162,26 @@ async function handleMessage(env, origin, msg) {
     if (active) {
       return tg(env, "sendMessage", {
         chat_id: chatId, reply_to_message_id: msg.message_id,
-        text: "⏳ A journey round is already live! Answer it above or admins can use /endround."
+        text: "⏳ A journey round is already live! Answer it above or admins can use /endjourney."
       });
     }
     return;
   }
 
-  if (cmd === "/profile") {
+  if (cmd === "/pcard") {
     const target = msg.reply_to_message?.from && !msg.reply_to_message.from.is_bot ? msg.reply_to_message.from : msg.from;
     const tId = String(target.id);
     const png = cardPngUrl(origin, `/img/profile?chat=${encodeURIComponent(chatId)}&user=${tId}&t=${Date.now()}`);
     return sendCardPhoto(env, chatId, png, `📊 <b>${esc(target.first_name)}'s Prime Pitch Card</b>`, null, `📊 Profile for ${esc(target.first_name)}`, msg.message_id);
   }
 
-  if (cmd === "/rankings") {
+  if (cmd === "/ptable") {
     const png = cardPngUrl(origin, `/img/rankings?scope=group&metric=pts&chat=${encodeURIComponent(chatId)}&t=${Date.now()}`);
-    return sendCardPhoto(env, chatId, png, `🏆 <b>Prime Pitch Leaderboard</b>`, rankingsKeyboard("group", "pts"), `🏆 Use the buttons to view rankings.`, msg.message_id);
+    const caption = await buildRankingsCaption(env, "group", "pts", chatId);
+    return sendCardPhoto(env, chatId, png, caption, rankingsKeyboard("group", "pts"), caption, msg.message_id);
   }
 
-  if (cmd === "/endround") {
+  if (cmd === "/endjourney") {
     const round = await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ?").bind(chatId).first();
     if (!round) return tg(env, "sendMessage", { chat_id: chatId, text: "No active round right now! Type /journey to start." });
     const ok = msg.chat.type === "private" || (Date.now() - round.started_at > 90000) || await isChatAdmin(env, chatId, userId);
@@ -251,11 +273,12 @@ async function handleCallback(env, origin, cb) {
 
   if (data.startsWith("rk:")) {
     const [, scope, metric] = data.split(":");
-    await toast(`Loading ${scope} leaderboard...`);
+    await toast(`Loading ${scope} table...`);
     const png = cardPngUrl(origin, `/img/rankings?scope=${scope}&metric=${metric}&chat=${encodeURIComponent(chatId)}&t=${Date.now()}`);
+    const caption = await buildRankingsCaption(env, scope, metric, chatId);
     return tg(env, "editMessageMedia", {
       chat_id: chatId, message_id: msgId,
-      media: { type: "photo", media: png, caption: `🏆 <b>Prime Pitch Leaderboard</b>`, parse_mode: "HTML" },
+      media: { type: "photo", media: png, caption, parse_mode: "HTML" },
       reply_markup: rankingsKeyboard(scope, metric)
     });
   }
@@ -268,7 +291,8 @@ export default {
       if (url.pathname === "/setup") return await handleSetup(env, url.origin);
       if (url.pathname === "/img/journey") {
         const idx = parseInt(url.searchParams.get("idx") || "0", 10);
-        return new Response(renderJourneySvg(idx), { headers: { "Content-Type": "image/svg+xml" } });
+        const svg = await renderJourneySvg(idx);
+        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
       }
       if (url.pathname === "/img/profile") {
         const svg = await renderProfileSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
@@ -290,3 +314,4 @@ export default {
     }
   }
 };
+    
