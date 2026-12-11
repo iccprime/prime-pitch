@@ -43,6 +43,10 @@ const IPL_IDS = {
   "Mitchell Starc": 31, "Trent Boult": 66, "Glenn Maxwell": 28, "Faf du Plessis": 94
 };
 
+const WIKI_SLUGS = {
+  "Steve Smith": "Steve_Smith_(cricketer)"
+};
+
 async function fetchWikiPortrait(name) {
   const iplId = IPL_IDS[name];
   if (iplId) {
@@ -69,7 +73,7 @@ async function fetchWikiPortrait(name) {
   } catch {}
 
   try {
-    const slug = encodeURIComponent(name.trim().replace(/\s+/g, "_"));
+    const slug = encodeURIComponent(WIKI_SLUGS[name] || name.trim().replace(/\s+/g, "_"));
     const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`, {
       headers: { "User-Agent": "PrimePitchBot/1.0" },
       signal: AbortSignal.timeout(2000)
