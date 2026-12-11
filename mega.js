@@ -243,12 +243,15 @@ async function finalizeLot(env, origin, chatId, state, ctx) {
   const p = POOL_MAP[lot.playerId];
   state.lot = null;
 
+  // Delete the old live bidding card & previous SOLD/UNSOLD message
+  if (lot.msgId) await delMsg(env, chatId, lot.msgId);
+  if (state.lastResultMsgId) await delMsg(env, chatId, state.lastResultMsgId);
+
   if (lot.bidder) {
     const team = state.teams[lot.bidder];
     const m = TEAM_META[team.code] || { e: "🏏" };
     team.squad.push(p.id);
     team.purse = Number((team.purse - lot.bid).toFixed(2));
-    await saveAuction(env, chatId, state);
 
     const soldUrl = cardPngUrl(
       origin,
@@ -260,11 +263,14 @@ async function finalizeLot(env, origin, chatId, state, ctx) {
       `${m.e} <b>Team:</b> <b>${team.code}</b> — ${fmtMgr(team)}\n` +
       `💰 <b>Final Price:</b> <b>${fmtCr(lot.bid)}</b>\n` +
       `💼 <b>Purse Left:</b> ${fmtCr(team.purse)}   |   👥 <b>Squad:</b> ${team.squad.length}/24`;
-    await safeSendCard(env, chatId, soldUrl, msg, null, msg);
+    const { res } = await safeSendCard(env, chatId, soldUrl, msg, null, msg);
+    state.lastResultMsgId = res?.result?.message_id || null;
+    await saveAuction(env, chatId, state);
   } else {
     state.unsold.push(p.id);
+    const res = await tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `🚫 <b>UNSOLD:</b> <b>${esc(p.name)}</b> (Base ${fmtCr(p.base)})` });
+    state.lastResultMsgId = res?.result?.message_id || null;
     await saveAuction(env, chatId, state);
-    await tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `🚫 <b>UNSOLD:</b> <b>${esc(p.name)}</b> (Base ${fmtCr(p.base)})` });
   }
 
   await sleep(1500);
@@ -272,7 +278,7 @@ async function finalizeLot(env, origin, chatId, state, ctx) {
   if (fresh && fresh.phase === "LIVE" && !fresh.lot) {
     await dropNextLot(env, origin, chatId, fresh, ctx);
   }
-}
+      }
 
 async function finishAuction(env, chatId, state) {
   const used = new Set(Object.values(state.teams).flatMap((t) => t.squad));
@@ -412,7 +418,9 @@ export async function handleMegaCommand(env, origin, msg, cmd, ctx) {
     await saveAuction(env, chatId, state);
     const rulesUrl = cardPngUrl(origin, `/img/mega/rules?v=1`);
     const cap = buildLobbyCaption(state);
-    return safeSendCard(env, chatId, rulesUrl, cap, lobbyKeyboard(state), cap);
+    const { res } = await safeSendCard(env, chatId, rulesUrl, cap, lobbyKeyboard(state), cap);
+state.lobbyMsgId = res?.result?.message_id || null;
+return saveAuction(env, chatId, state);
   }
 
   if (cmd === "/mysquad") {
@@ -520,11 +528,7 @@ export async function handleMegaCallback(env, origin, cb, ctx) {
     if (userId !== state.hostId) return toast("Only the host can cancel!", true);
     await env.DB.prepare("DELETE FROM mega_auctions WHERE chat_id = ?").bind(chatId).run();
     await toast("Auction cancelled.");
-    const isPhoto = Boolean(cb.message?.photo);
-    return tg(env, isPhoto ? "editMessageCaption" : "editMessageText", {
-      chat_id: chatId, message_id: cb.message.message_id,
-      ...(isPhoto ? { caption: "❌ Mega Auction lobby cancelled." } : { text: "❌ Mega Auction lobby cancelled." })
-    });
+        return delMsg(env, chatId, cb.message.message_id);
   }
 
   if (data === "mg:start") {
@@ -541,6 +545,9 @@ export async function handleMegaCallback(env, origin, cb, ctx) {
     state.cursor = 0;
     await saveAuction(env, chatId, state);
     await toast("Auction LIVE!");
+        await delMsg(env, chatId, state.lobbyMsgId || cb.message.message_id);
+    state.lobbyMsgId = null;
+    await saveAuction(env, chatId, state);
     return dropNextLot(env, origin, chatId, state, ctx);
   }
 
