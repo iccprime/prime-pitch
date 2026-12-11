@@ -96,3 +96,10 @@ export async function recordWin(env, chatId, userId, name, pts, ms, streak) {
     `).bind(userId, name, pts, ms, ms, streak, now)
   ]);
             }
+export async function delMsg(env, chatId, msgId) {
+  if (!chatId || !msgId) return;
+  try {
+    await tg(env, "deleteMessage", { chat_id: chatId, message_id: msgId });
+  } catch {}
+}
+
