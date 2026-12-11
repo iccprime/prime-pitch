@@ -4,6 +4,47 @@ import { renderJourneySvg, renderProfileSvg, renderRankingsSvg } from "./cards.j
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 
+function editDist(a, b) {
+  const m = a.length, n = b.length;
+  const dp = Array.from({ length: m + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= n; j++) dp[0][j] = j;
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[m][n];
+}
+
+function isPlayerMatch(rawText, player) {
+  const guess = norm(rawText);
+  if (!guess || guess.length < 2) return false;
+
+  const fullName = norm(player.name);
+  const candidates = new Set([fullName, ...player.aliases.map(norm)]);
+
+  // Automatically allow first name, last name, or any 4+ letter part of the name
+  for (const part of fullName.split(" ")) {
+    if (part.length >= 4) candidates.add(part);
+  }
+
+  // 1. Exact match check
+  if (candidates.has(guess)) return true;
+
+  // 2. Fuzzy typo match (only for 5+ char guesses to prevent random chat false positives)
+  if (guess.length < 5) return false;
+  for (const cand of candidates) {
+    if (cand.length < 5) continue;
+    const maxLen = Math.max(guess.length, cand.length);
+    const maxTypos = maxLen >= 13 ? 3 : maxLen >= 7 ? 2 : 1;
+    if (Math.abs(guess.length - cand.length) <= maxTypos && editDist(guess, cand) <= maxTypos) {
+      return true;
+    }
+  }
+  return false;
+}
+
 async function isChatAdmin(env, chatId, userId) {
   const res = await tg(env, "getChatMember", { chat_id: chatId, user_id: userId });
   return ["administrator", "creator"].includes(res?.result?.status);
@@ -200,7 +241,7 @@ async function handleMessage(env, origin, msg) {
     const round = await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ?").bind(chatId).first();
     if (!round) return;
     const p = PLAYERS[round.player_idx];
-    if (!p || !p.aliases.includes(norm(text))) return;
+    if (!p || !isPlayerMatch(text, p)) return;
 
     const del = await env.DB.prepare("DELETE FROM journey_games WHERE chat_id = ? AND round_id = ?").bind(chatId, round.round_id).run();
     if (del.meta && del.meta.changes === 1) {
@@ -314,4 +355,3 @@ export default {
     }
   }
 };
-    
