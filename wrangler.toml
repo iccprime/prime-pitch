@@ -1,0 +1,8 @@
+name = "prime-pitch"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "prime-pitch-db"
+database_id = "f388fc95-0a02-4b6c-8beb-8bbb574bf828"
