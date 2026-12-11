@@ -33,12 +33,46 @@ async function toDataUri(url, headers = {}) {
   } catch { return null; }
 }
 
+const IPL_IDS = {
+  "Virat Kohli": 2, "MS Dhoni": 57, "Rohit Sharma": 6, "Jasprit Bumrah": 9,
+  "Hardik Pandya": 54, "Suryakumar Yadav": 174, "Ravindra Jadeja": 46, "Rishabh Pant": 18,
+  "KL Rahul": 19, "Shubman Gill": 62, "Shreyas Iyer": 12, "Sanju Samson": 190,
+  "Sunil Narine": 156, "Andre Russell": 141, "Rashid Khan": 218, "Jos Buttler": 182,
+  "Yuzvendra Chahal": 10, "Mohammed Siraj": 63, "Ruturaj Gaikwad": 102, "Yashasvi Jaiswal": 533,
+  "Rinku Singh": 152, "Pat Cummins": 33, "Travis Head": 37, "Heinrich Klaasen": 202,
+  "Mitchell Starc": 31, "Trent Boult": 66, "Glenn Maxwell": 28, "Faf du Plessis": 94
+};
+
 async function fetchWikiPortrait(name) {
+  const iplId = IPL_IDS[name];
+  if (iplId) {
+    for (const yr of ["2025", "2024"]) {
+      const img = await toDataUri(`https://documents.iplt20.com/ipl/IPLHeadshot${yr}/${iplId}.png`);
+      if (img) return img;
+    }
+  }
+
+  try {
+    const q = encodeURIComponent(name.trim());
+    const res = await fetch(`https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${q}`, {
+      signal: AbortSignal.timeout(2200)
+    });
+    if (res.ok) {
+      const data = await res.json();
+      const p = (data?.player || []).find((x) => x.strSport === "Cricket") || data?.player?.[0];
+      const src = p?.strCutout || p?.strThumb;
+      if (src) {
+        const img = await toDataUri(src);
+        if (img) return img;
+      }
+    }
+  } catch {}
+
   try {
     const slug = encodeURIComponent(name.trim().replace(/\s+/g, "_"));
     const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`, {
       headers: { "User-Agent": "PrimePitchBot/1.0" },
-      signal: AbortSignal.timeout(2200)
+      signal: AbortSignal.timeout(2000)
     });
     if (!res.ok) return null;
     const data = await res.json();
