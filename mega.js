@@ -441,5 +441,117 @@ export async function handleMegaCallback(env, origin, cb, ctx) {
     });
   }
 
-  if (data === "mg:cancel") {
-    if (userId !== state.hostId) return toast("Only the host can cancel!"
+    if (data === "mg:cancel") {
+    if (userId !== state.hostId) return toast("Only the host can cancel!", true);
+    await env.DB.prepare("DELETE FROM mega_auctions WHERE chat_id = ?").bind(chatId).run();
+    await toast("Auction cancelled.");
+    return tg(env, "editMessageCaption", { chat_id: chatId, message_id: cb.message.message_id, caption: "❌ Mega Auction cancelled." });
+  }
+
+  if (data === "mg:start") {
+    if (state.phase !== "LOBBY") return toast("Already live!", true);
+    if (Object.keys(state.teams).length < 1) return toast("At least 1 manager must join!", true);
+    const len = Object.keys(state.teams).length;
+    const targetTeams = Math.max(4, len % 2 === 0 ? len : len + 1);
+    for (const f of FRANCHISES) {
+      if (Object.keys(state.teams).length >= Math.min(8, targetTeams)) break;
+      if (!state.teams[f]) state.teams[f] = { code: f, userId: `AI_${f}`, name: `${f} AI`, isAi: true, purse: 120, squad: [] };
+    }
+    state.phase = "LIVE";
+    state.queue = shuffleSets();
+    state.cursor = 0;
+    await saveAuction(env, chatId, state);
+    await toast("Auction LIVE!");
+    return dropNextLot(env, origin, chatId, state, ctx);
+  }
+
+  if (data === "mg:purse") {
+    const team = findUserTeam(state, userId);
+    if (!team) return toast("You are not a manager in this auction!", true);
+    const c = countRoles(team.squad);
+    const safe = maxSafeBid(team.purse, team.squad.length);
+    const tip = getCoachTip(team.squad);
+    return toast(
+      `💼 ${team.code} — Purse & Slots\n💰 Purse: ${fmtCr(team.purse)} (Max safe bid: ${fmtCr(safe)})\n👥 Squad: ${team.squad.length}/18 min (Max 24)\n✈️ Overseas: ${c.OS}/6\n📌 Tip: ${tip}`,
+      true
+    );
+  }
+
+  if (data.startsWith("mg:bid:")) {
+    const [, , lotId, incStr] = data.split(":");
+    const inc = parseFloat(incStr);
+    const lot = state.lot;
+    if (!lot || lot.lotId !== lotId) return toast("This lot already closed!", true);
+    const team = findUserTeam(state, userId);
+    if (!team) return toast("Join the auction to bid!", true);
+    if (lot.passed.includes(team.code)) return toast("You already passed on this player!", true);
+    if (lot.bidder === team.code) return toast("You already hold the highest bid!", true);
+    if (Date.now() - lot.lastBidAt < 1200) return toast("⏳ Slow down! 1.2s anti-spam lock.", true);
+    if (team.squad.length >= 24) return toast("Your 24-player squad is full!", true);
+
+    const p = POOL_MAP[lot.playerId];
+    const c = countRoles(team.squad);
+    if (p.os && c.OS >= 6) return toast("✈️ Overseas limit (6/6) reached!", true);
+
+    const nextBid = lot.bid === 0 ? p.base : Number((lot.bid + inc).toFixed(2));
+    const safe = maxSafeBid(team.purse, team.squad.length);
+    if (nextBid > safe) return toast(`💰 Exceeds max safe bid (${fmtCr(safe)})! Reserve needed for 18 players.`, true);
+
+    lot.bid = nextBid;
+    lot.bidder = team.code;
+    lot.bidderName = team.name;
+    lot.bidSeq++;
+    lot.lastBidAt = Date.now();
+    lot.history.push(`${team.code} ${fmtCr(nextBid)}`);
+    await saveAuction(env, chatId, state);
+
+    await toast(`Bid placed: ${fmtCr(nextBid)}!`);
+    await tg(env, "editMessageCaption", {
+      chat_id: chatId, message_id: cb.message.message_id, parse_mode: "HTML",
+      caption: buildLiveCaption(lot), reply_markup: liveBidKeyboard(lotId)
+    });
+    if (ctx) ctx.waitUntil(runAutoHammer(env, origin, chatId, lotId, lot.bidSeq, ctx));
+    return;
+  }
+
+  if (data.startsWith("mg:pass:")) {
+    const lotId = data.split(":")[2];
+    const lot = state.lot;
+    if (!lot || lot.lotId !== lotId) return toast("Lot already closed!", true);
+    const team = findUserTeam(state, userId);
+    if (!team) return toast("Not a manager!", true);
+    if (lot.bidder === team.code) return toast("You can't pass while leading!", true);
+    if (!lot.passed.includes(team.code)) lot.passed.push(team.code);
+    await saveAuction(env, chatId, state);
+    await toast("Passed on this player.");
+
+    const activeHumans = Object.values(state.teams).filter((t) => !t.isAi && t.code !== lot.bidder && !lot.passed.includes(t.code));
+    if (activeHumans.length === 0) return finalizeLot(env, origin, chatId, state, ctx);
+    return;
+  }
+
+  if (data.startsWith("mg:hammer:")) {
+    const lotId = data.split(":")[2];
+    const lot = state.lot;
+    if (!lot || lot.lotId !== lotId) return toast("Already hammered!", true);
+    if (Date.now() - lot.lastBidAt < 8000) return toast(`⏳ Auto-hammer in ${Math.ceil((8000 - (Date.now() - lot.lastBidAt)) / 1000)}s!`, true);
+    await toast("🔨 Hammered!");
+    return finalizeLot(env, origin, chatId, state, ctx);
+  }
+
+  if (data === "mg:playoffs") {
+    await toast("Launching Playoffs!");
+    const fakeMsg = { chat: { id: chatId }, from: cb.from, message_id: cb.message.message_id };
+    return handleMegaCommand(env, origin, fakeMsg, "/playoffs", ctx);
+  }
+
+  if (data === "mg:nextmatch") {
+    await toast("Simulating next match...");
+    return runNextPlayoffMatch(env, origin, chatId, state);
+  }
+}
+
+export async function getMegaStateForCard(env, chatId) {
+  return getAuction(env, chatId);
+                                          }
+      
