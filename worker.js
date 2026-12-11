@@ -397,5 +397,38 @@ export default {
         const m = state?.lastMatch || { stage: "MATCH", pitch: "🏏 BATTING PARADISE", t1: "MI", t2: "CSK", s1: "180/5", s2: "175/7", winner: "MI", margin: "5 RUNS", motm: "Player", motmStat: "75 (44)", topBat: "Player 75(44)", topBowl: "Bowler 3/22" };
         return new Response(await renderMegaMatchSvg(m), { headers: { "Content-Type": "image/svg+xml" } });
       }
-      if (url.pathname === "/img/mega/champ") {
-        const svg = await renderMegaChampSvg(q.get("team") || "MI", q.get("mgr") || "Man
+            if (url.pathname === "/img/mega/champ") {
+        const svg = await renderMegaChampSvg(
+          q.get("team") || "MI",
+          q.get("mgr") || "Manager",
+          q.get("pott") || "Player",
+          q.get("stat") || "MVP"
+        );
+        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+      }
+      if (url.pathname === "/img/mega/manager") {
+        return new Response(
+          await renderMegaManagerSvg(env, q.get("chat") || "", q.get("user") || ""),
+          { headers: { "Content-Type": "image/svg+xml" } }
+        );
+      }
+      if (url.pathname === "/img/mega/table") {
+        return new Response(
+          await renderMegaTableSvg(env, q.get("scope") || "group", q.get("metric") || "trophies", q.get("chat") || ""),
+          { headers: { "Content-Type": "image/svg+xml" } }
+        );
+      }
+
+      if (url.pathname === "/webhook" && request.method === "POST") {
+        const update = await request.json();
+        if (update.message) await handleMessage(env, url.origin, update.message, ctx);
+        else if (update.callback_query) await handleCallback(env, url.origin, update.callback_query, ctx);
+        return new Response("OK");
+      }
+      return new Response("🏏 Prime Pitch Server is running!");
+    } catch (err) {
+      return new Response("OK");
+    }
+  }
+};
+
