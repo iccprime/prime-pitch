@@ -1,5 +1,292 @@
+import { PLAYERS, esc, randId, norm, tg, cardPngUrl, sendCardPhoto, recordWin } from "./data.js";
+import { renderJourneySvg, renderProfileSvg, renderRankingsSvg } from "./cards.js";
+
+const HINT_WAIT_MS = 15000;
+const REVEAL_WAIT_MS = 45000;
+
+async function isChatAdmin(env, chatId, userId) {
+  const res = await tg(env, "getChatMember", { chat_id: chatId, user_id: userId });
+  return ["administrator", "creator"].includes(res?.result?.status);
+}
+
+function rankingsKeyboard(scope, metric) {
+  return {
+    inline_keyboard: [
+      [
+        { text: `${scope === "group" ? "✅ " : ""}🏟️ Group`, callback_data: `rk:group:${metric}` },
+        { text: `${scope === "global" ? "✅ " : ""}🌍 Worldwide`, callback_data: `rk:global:${metric}` }
+      ],
+      [
+        { text: `${metric === "pts" ? "• " : ""}🏆 Points`, callback_data: `rk:${scope}:pts` },
+        { text: `${metric === "fast" ? "• " : ""}⚡ Fastest`, callback_data: `rk:${scope}:fast` },
+        { text: `${metric === "streak" ? "• " : ""}🔥 Streaks`, callback_data: `rk:${scope}:streak` }
+      ]
+    ]
+  };
+}
+
+async function pickPlayer(env, chatId) {
+  const hist = await env.DB.prepare("SELECT recent_json FROM journey_history WHERE chat_id = ?").bind(chatId).first();
+  let recent = [];
+  try { recent = hist ? JSON.parse(hist.recent_json) : []; } catch { recent = []; }
+
+  const pool = [];
+  for (let i = 0; i < PLAYERS.length; i++) if (!recent.includes(i)) pool.push(i);
+  const idx = pool.length ? pool[Math.floor(Math.random() * pool.length)] : Math.floor(Math.random() * PLAYERS.length);
+
+  recent.push(idx);
+  const keep = Math.max(1, PLAYERS.length - 10);
+  if (recent.length > keep) recent = recent.slice(-keep);
+  await env.DB.prepare("INSERT OR REPLACE INTO journey_history (chat_id, recent_json) VALUES (?, ?)").bind(chatId, JSON.stringify(recent)).run();
+  return idx;
+}
+
+async function startJourney(env, origin, chatId, replyToId = null) {
+  const existing = await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ?").bind(chatId).first();
+  if (existing) {
+    if (Date.now() - existing.started_at > 5 * 60 * 1000) {
+      await env.DB.prepare("DELETE FROM journey_games WHERE chat_id = ? AND round_id = ?").bind(chatId, existing.round_id).run();
+    } else {
+      return existing;
+    }
+  }
+
+  const idx = await pickPlayer(env, chatId);
+  const p = PLAYERS[idx];
+  const roundId = randId();
+  const now = Date.now();
+
+  const ins = await env.DB.prepare(
+    "INSERT OR IGNORE INTO journey_games (chat_id, round_id, player_idx, hint_used, started_at) VALUES (?, ?, ?, 0, ?)"
+  ).bind(chatId, roundId, idx, now).run();
+  if (!ins.meta || ins.meta.changes !== 1) {
+    return await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ?").bind(chatId).first();
+  }
+
+  const png = cardPngUrl(origin, `/img/journey?idx=${idx}&v=${roundId}`);
+  const kb = { inline_keyboard: [[
+    { text: "💡 Hint (15s)", callback_data: `jh:${roundId}` },
+    { text: "🏳️ Reveal (45s)", callback_data: `jr:${roundId}` }
+  ]] };
+  const textPath = p.path.map(([t, y]) => `<b>${t}</b> (${y})`).join(" ➔ ");
+  const fallback = `🏏 <b>PRIME PITCH • IPL JOURNEY</b> [${p.diff}]\n<blockquote>${textPath}</blockquote>\n💬 Type the player's name!`;
+
+  await sendCardPhoto(env, chatId, png, `💬 <b>Guess the player!</b> Timer started...`, kb, fallback, replyToId);
+  return null;
+}
+
+async function handleSetup(env, origin) {
+  if (!env.BOT_TOKEN) return new Response("❌ Missing BOT_TOKEN secret!", { status: 400 });
+  if (!env.DB) return new Response("❌ Missing DB binding!", { status: 400 });
+
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS group_stats (
+      chat_id TEXT, user_id TEXT, name TEXT, points INTEGER DEFAULT 0, solved INTEGER DEFAULT 0,
+      fastest_ms INTEGER DEFAULT 0, total_ms INTEGER DEFAULT 0, best_streak INTEGER DEFAULT 0,
+      updated_at INTEGER, PRIMARY KEY (chat_id, user_id)
+    )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS global_stats (
+      user_id TEXT PRIMARY KEY, name TEXT, points INTEGER DEFAULT 0, solved INTEGER DEFAULT 0,
+      fastest_ms INTEGER DEFAULT 0, total_ms INTEGER DEFAULT 0, best_streak INTEGER DEFAULT 0,
+      updated_at INTEGER
+    )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS journey_games (
+      chat_id TEXT PRIMARY KEY, round_id TEXT, player_idx INTEGER, hint_used INTEGER DEFAULT 0, started_at INTEGER
+    )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS journey_history (
+      chat_id TEXT PRIMARY KEY, recent_json TEXT DEFAULT '[]', last_winner_id TEXT, streak INTEGER DEFAULT 0
+    )`)
+  ]);
+
+  const wh = await tg(env, "setWebhook", { url: `${origin}/webhook`, allowed_updates: ["message", "callback_query"] });
+  await tg(env, "setMyCommands", {
+    commands: [
+      { command: "journey", description: "Play IPL Journey visual quiz" },
+      { command: "profile", description: "View your esports stat card" },
+      { command: "rankings", description: "Group & Worldwide leaderboard" },
+      { command: "endround", description: "Admin: end current round" },
+      { command: "arena", description: "Commands & scoring guide" }
+    ]
+  });
+
+  return new Response(`✅ PRIME PITCH is LIVE!\n\nPlayers loaded: ${PLAYERS.length}\nWebhook: ${JSON.stringify(wh)}`, {
+    headers: { "Content-Type": "text/plain; charset=utf-8" }
+  });
+}
+
+async function handleMessage(env, origin, msg) {
+  if (!msg.text || !msg.from || msg.from.is_bot) return;
+  const chatId = String(msg.chat.id);
+  const userId = String(msg.from.id);
+  const name = msg.from.first_name || "Player";
+  const text = msg.text.trim();
+  const cmd = text.split(/\s+/)[0].toLowerCase().split("@")[0];
+
+  if (cmd === "/start" || cmd === "/arena" || cmd === "/help") {
+    return tg(env, "sendMessage", {
+      chat_id: chatId, parse_mode: "HTML",
+      text:
+        `🏏 <b>PRIME PITCH ARENA</b>\n━━━━━━━━━━━━━━━━\n` +
+        `• /journey — Guess the cricketer by IPL Journey\n` +
+        `• /profile — Your esports stat card (or reply to scout)\n` +
+        `• /rankings — Group & Worldwide Leaderboard\n` +
+        `• /endround — Force-end active round (Admins)\n\n` +
+        `⚡ <b>Speed Points:</b> &lt;10s: <b>+50</b> | &lt;20s: <b>+30</b> | &lt;30s: <b>+20</b> | 30s+: <b>+10</b>\n` +
+        `🔥 <b>Hot Streak:</b> +10 bonus pts per consecutive win!`
+    });
+  }
+
+  if (cmd === "/journey") {
+    const active = await startJourney(env, origin, chatId, msg.message_id);
+    if (active) {
+      return tg(env, "sendMessage", {
+        chat_id: chatId, reply_to_message_id: msg.message_id,
+        text: "⏳ A journey round is already live! Answer it above or admins can use /endround."
+      });
+    }
+    return;
+  }
+
+  if (cmd === "/profile") {
+    const target = msg.reply_to_message?.from && !msg.reply_to_message.from.is_bot ? msg.reply_to_message.from : msg.from;
+    const tId = String(target.id);
+    const png = cardPngUrl(origin, `/img/profile?chat=${encodeURIComponent(chatId)}&user=${tId}&t=${Date.now()}`);
+    return sendCardPhoto(env, chatId, png, `📊 <b>${esc(target.first_name)}'s Prime Pitch Card</b>`, null, `📊 Profile for ${esc(target.first_name)}`, msg.message_id);
+  }
+
+  if (cmd === "/rankings") {
+    const png = cardPngUrl(origin, `/img/rankings?scope=group&metric=pts&chat=${encodeURIComponent(chatId)}&t=${Date.now()}`);
+    return sendCardPhoto(env, chatId, png, `🏆 <b>Prime Pitch Leaderboard</b>`, rankingsKeyboard("group", "pts"), `🏆 Use the buttons to view rankings.`, msg.message_id);
+  }
+
+  if (cmd === "/endround") {
+    const round = await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ?").bind(chatId).first();
+    if (!round) return tg(env, "sendMessage", { chat_id: chatId, text: "No active round right now! Type /journey to start." });
+    const ok = msg.chat.type === "private" || (Date.now() - round.started_at > 90000) || await isChatAdmin(env, chatId, userId);
+    if (!ok) return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: msg.message_id, text: "⏳ Only GC admins can end a fresh round." });
+
+    await env.DB.prepare("DELETE FROM journey_games WHERE chat_id = ? AND round_id = ?").bind(chatId, round.round_id).run();
+    const p = PLAYERS[round.player_idx];
+    return tg(env, "sendMessage", {
+      chat_id: chatId, parse_mode: "HTML",
+      text: `🛑 <b>Round closed by ${esc(name)}!</b>\nThe player was <b>${esc(p.name)}</b>.`,
+      reply_markup: { inline_keyboard: [[{ text: "🔄 Next Journey", callback_data: "jn" }]] }
+    });
+  }
+
+  if (!text.startsWith("/")) {
+    const round = await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ?").bind(chatId).first();
+    if (!round) return;
+    const p = PLAYERS[round.player_idx];
+    if (!p || !p.aliases.includes(norm(text))) return;
+
+    const del = await env.DB.prepare("DELETE FROM journey_games WHERE chat_id = ? AND round_id = ?").bind(chatId, round.round_id).run();
+    if (del.meta && del.meta.changes === 1) {
+      const ms = Math.max(500, Date.now() - round.started_at);
+      const sec = (ms / 1000).toFixed(1);
+      const basePts = ms <= 10000 ? 50 : ms <= 20000 ? 30 : ms <= 30000 ? 20 : 10;
+
+      const hist = await env.DB.prepare("SELECT last_winner_id, streak FROM journey_history WHERE chat_id = ?").bind(chatId).first();
+      const streak = hist && hist.last_winner_id === userId ? (hist.streak || 1) + 1 : 1;
+      const bonus = streak >= 2 ? 10 : 0;
+      const totalPts = basePts + bonus;
+
+      await env.DB.prepare("UPDATE journey_history SET last_winner_id = ?, streak = ? WHERE chat_id = ?").bind(userId, streak, chatId).run();
+      await recordWin(env, chatId, userId, name, totalPts, ms, streak);
+
+      const streakLine = streak >= 2 ? `\n🔥 <b>${streak}x HOT STREAK!</b> (+10 bonus pts)` : "";
+      return tg(env, "sendMessage", {
+        chat_id: chatId, reply_to_message_id: msg.message_id, parse_mode: "HTML",
+        text: `⚡ <b>CRACKED IN ${sec}s!</b>\nIt's <b>${esc(p.name)}</b>!\n<b>${esc(name)}</b> earns <b>+${totalPts} pts</b>!${streakLine}`,
+        reply_markup: { inline_keyboard: [[{ text: "🔄 Next Journey", callback_data: "jn" }]] }
+      });
+    }
+  }
+}
+
+async function handleCallback(env, origin, cb) {
+  const data = cb.data || "";
+  const chatId = String(cb.message.chat.id);
+  const msgId = cb.message.message_id;
+  const toast = (text, alert = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: alert });
+
+  if (data === "jn") {
+    const active = await startJourney(env, origin, chatId);
+    if (active) return toast("⚠️ A round is already active in the GC! Answer it first.", true);
+    return toast("Dropping next IPL Journey!");
+  }
+
+  if (data.startsWith("jh:")) {
+    const roundId = data.split(":")[1];
+    const round = await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ? AND round_id = ?").bind(chatId, roundId).first();
+    if (!round) return toast("Round already ended!", true);
+    const elapsed = Date.now() - round.started_at;
+    if (elapsed < HINT_WAIT_MS) return toast(`⏳ Hint unlocks in ${Math.ceil((HINT_WAIT_MS - elapsed) / 1000)}s!`, true);
+    const p = PLAYERS[round.player_idx];
+    await toast("Hint unlocked!");
+    return tg(env, "editMessageCaption", {
+      chat_id: chatId, message_id: msgId, parse_mode: "HTML",
+      caption: `💡 <b>Hint:</b> ${esc(p.hint)}\n💬 Type the player's name in chat!`,
+      reply_markup: { inline_keyboard: [[{ text: "🏳️ Reveal (45s)", callback_data: `jr:${roundId}` }]] }
+    });
+  }
+
+  if (data.startsWith("jr:")) {
+    const roundId = data.split(":")[1];
+    const round = await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ? AND round_id = ?").bind(chatId, roundId).first();
+    if (!round) return toast("Round already ended!", true);
+    const elapsed = Date.now() - round.started_at;
+    if (elapsed < REVEAL_WAIT_MS) return toast(`🔒 Reveal unlocks in ${Math.ceil((REVEAL_WAIT_MS - elapsed) / 1000)}s!`, true);
+
+    const del = await env.DB.prepare("DELETE FROM journey_games WHERE chat_id = ? AND round_id = ?").bind(chatId, roundId).run();
+    if (!del.meta || del.meta.changes !== 1) return toast("Already revealed!");
+    const p = PLAYERS[round.player_idx];
+    await toast("Answer revealed!");
+    return tg(env, "editMessageCaption", {
+      chat_id: chatId, message_id: msgId, parse_mode: "HTML",
+      caption: `🏳️ <b>REVEALED!</b> The player was <b>${esc(p.name)}</b> (${esc(p.hint)}).`,
+      reply_markup: { inline_keyboard: [[{ text: "🔄 Next Journey", callback_data: "jn" }]] }
+    });
+  }
+
+  if (data.startsWith("rk:")) {
+    const [, scope, metric] = data.split(":");
+    await toast(`Loading ${scope} leaderboard...`);
+    const png = cardPngUrl(origin, `/img/rankings?scope=${scope}&metric=${metric}&chat=${encodeURIComponent(chatId)}&t=${Date.now()}`);
+    return tg(env, "editMessageMedia", {
+      chat_id: chatId, message_id: msgId,
+      media: { type: "photo", media: png, caption: `🏆 <b>Prime Pitch Leaderboard</b>`, parse_mode: "HTML" },
+      reply_markup: rankingsKeyboard(scope, metric)
+    });
+  }
+}
+
 export default {
-  async fetch() {
-    return new Response("🏏 Prime Pitch Server is Ready!");
+  async fetch(request, env) {
+    try {
+      const url = new URL(request.url);
+      if (url.pathname === "/setup") return await handleSetup(env, url.origin);
+      if (url.pathname === "/img/journey") {
+        const idx = parseInt(url.searchParams.get("idx") || "0", 10);
+        return new Response(renderJourneySvg(idx), { headers: { "Content-Type": "image/svg+xml" } });
+      }
+      if (url.pathname === "/img/profile") {
+        const svg = await renderProfileSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
+        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+      }
+      if (url.pathname === "/img/rankings") {
+        const svg = await renderRankingsSvg(env, url.searchParams.get("scope") || "group", url.searchParams.get("metric") || "pts", url.searchParams.get("chat") || "");
+        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+      }
+      if (url.pathname === "/webhook" && request.method === "POST") {
+        const update = await request.json();
+        if (update.message) await handleMessage(env, url.origin, update.message);
+        else if (update.callback_query) await handleCallback(env, url.origin, update.callback_query);
+        return new Response("OK");
+      }
+      return new Response("🏏 Prime Pitch Server is running!");
+    } catch (err) {
+      return new Response("OK");
+    }
   }
 };
