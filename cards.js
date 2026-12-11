@@ -7,28 +7,21 @@ function stadiumWrap(w, h, inner) {
 <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#0E1726"/>
-      <stop offset="55%" stop-color="#0B111C"/>
-      <stop offset="100%" stop-color="#070B12"/>
+      <stop offset="0%" stop-color="#111A2B"/>
+      <stop offset="100%" stop-color="#080D16"/>
     </linearGradient>
-    <radialGradient id="flood" cx="50%" cy="0%" r="70%">
-      <stop offset="0%" stop-color="#00E5FF" stop-opacity="0.22"/>
-      <stop offset="60%" stop-color="#00C853" stop-opacity="0.06"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    <radialGradient id="spot" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.13"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="track" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0%" stop-color="#00C853"/>
       <stop offset="50%" stop-color="#00E5FF"/>
       <stop offset="100%" stop-color="#00C853"/>
     </linearGradient>
-    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
-      <path d="M 36 0 L 0 0 0 36" fill="none" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1"/>
-    </pattern>
   </defs>
   <rect width="${w}" height="${h}" rx="24" fill="url(#bg)"/>
-  <rect width="${w}" height="${h}" rx="24" fill="url(#grid)"/>
-  <rect width="${w}" height="${h}" rx="24" fill="url(#flood)"/>
-  <rect x="4" y="4" width="${w - 8}" height="${h - 8}" rx="20" fill="none" stroke="#00E5FF" stroke-width="2.5" stroke-opacity="0.65"/>
+  <rect x="4" y="4" width="${w - 8}" height="${h - 8}" rx="20" fill="none" stroke="#00E5FF" stroke-width="2.5" stroke-opacity="0.6"/>
   ${inner}
 </svg>`;
 }
@@ -50,66 +43,68 @@ export async function renderJourneySvg(idx) {
   const p = PLAYERS[idx] || PLAYERS[0];
   const diffColor = p.diff === "HARD" ? "#FF3D57" : p.diff === "MEDIUM" ? "#FFB300" : "#00E676";
   const steps = p.path;
-  const maxPerRow = 5;
+
+  // Smart balanced grid: max 3 per row for up to 6 teams, 4 per row for 7+
+  const maxPerRow = steps.length <= 3 ? steps.length : steps.length <= 6 ? 3 : 4;
   const rows = Math.ceil(steps.length / maxPerRow);
-  const w = 960, h = rows > 1 ? 520 : 370;
+  const logoSize = maxPerRow === 4 ? 128 : 148;
+  const gapX = maxPerRow === 4 ? 54 : 74;
+  const rowH = logoSize + 72;
+
+  const w = 800;
+  const h = 105 + rows * rowH + 22;
 
   const uniqueTeams = [...new Set(steps.map(([t]) => t))];
   const logoMap = {};
   await Promise.all(uniqueTeams.map(async (t) => { logoMap[t] = await fetchLogoDataUri(t); }));
 
-  let tracks = "";
-  let nodes = "";
+  let content = "";
 
   for (let r = 0; r < rows; r++) {
     const rowSteps = steps.slice(r * maxPerRow, (r + 1) * maxPerRow);
     const n = rowSteps.length;
-    const spacing = 175;
-    const startX = (w - (n - 1) * spacing) / 2;
-    const cy = 175 + r * 155;
-
-    if (n > 1) {
-      tracks += `<line x1="${startX}" y1="${cy}" x2="${startX + (n - 1) * spacing}" y2="${cy}" stroke="url(#track)" stroke-width="5" stroke-linecap="round" stroke-opacity="0.85"/>`;
-    }
+    const totalW = n * logoSize + (n - 1) * gapX;
+    const startX = (w - totalW) / 2;
+    const topY = 108 + r * rowH;
+    const cy = topY + logoSize / 2;
 
     rowSteps.forEach(([team, yrs], c) => {
-      const cx = startX + c * spacing;
-      const tc = TEAM_COLORS[team] || { bg: "#1E293B", fg: "#FFFFFF", ring: "#00E5FF" };
+      const x = startX + c * (logoSize + gapX);
+      const cx = x + logoSize / 2;
+      const tc = TEAM_COLORS[team] || { bg: "#1E293B", fg: "#FFFFFF" };
       const logo = logoMap[team];
 
-      if (c < n - 1) {
-        const mx = cx + spacing / 2;
-        tracks += `<circle cx="${mx}" cy="${cy}" r="11" fill="#0B111C" stroke="#00E5FF" stroke-width="2"/>
-                   <text x="${mx}" y="${cy + 5}" fill="#00E5FF" font-family="Arial,sans-serif" font-size="14" font-weight="900" text-anchor="middle">›</text>`;
+      // Subtle glow behind logo so dark crests stay crisp
+      content += `<circle cx="${cx}" cy="${cy}" r="${logoSize * 0.52}" fill="url(#spot)"/>`;
+
+      if (logo) {
+        content += `<image href="${logo}" x="${x}" y="${topY}" width="${logoSize}" height="${logoSize}" preserveAspectRatio="xMidYMid meet"/>`;
+      } else {
+        content += `
+          <rect x="${x + 10}" y="${topY + 10}" width="${logoSize - 20}" height="${logoSize - 20}" rx="22" fill="${tc.bg}"/>
+          <text x="${cx}" y="${cy + 12}" fill="${tc.fg}" font-family="Arial,sans-serif" font-size="34" font-weight="900" text-anchor="middle">${esc(team)}</text>`;
       }
 
-      const clipId = `c_${r}_${c}`;
-      const badgeInner = logo
-        ? `<clipPath id="${clipId}"><circle cx="${cx}" cy="${cy}" r="42"/></clipPath>
-           <circle cx="${cx}" cy="${cy}" r="44" fill="#0F172A"/>
-           <image href="${logo}" x="${cx - 38}" y="${cy - 38}" width="76" height="76" clip-path="url(#${clipId})" preserveAspectRatio="xMidYMid meet"/>`
-        : `<circle cx="${cx}" cy="${cy}" r="44" fill="${tc.bg}"/>
-           <text x="${cx}" y="${cy + 9}" fill="${tc.fg}" font-family="Arial,sans-serif" font-size="23" font-weight="900" text-anchor="middle">${esc(team)}</text>`;
+      // Bold year pill underneath
+      content += `
+        <rect x="${cx - 64}" y="${topY + logoSize + 10}" width="128" height="34" rx="17" fill="#162236" stroke="#00E5FF" stroke-opacity="0.3" stroke-width="1.5"/>
+        <text x="${cx}" y="${topY + logoSize + 33}" fill="#F8FAFC" font-family="Arial,sans-serif" font-size="18" font-weight="800" text-anchor="middle">${esc(yrs)}</text>`;
 
-      nodes += `
-        <circle cx="${cx}" cy="${cy}" r="48" fill="none" stroke="${tc.ring}" stroke-width="3.5" stroke-opacity="0.9"/>
-        ${badgeInner}
-        <rect x="${cx - 56}" y="${cy + 56}" width="112" height="28" rx="14" fill="#131D2E" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="1.5"/>
-        <text x="${cx}" y="${cy + 75}" fill="#E2E8F0" font-family="Arial,sans-serif" font-size="14" font-weight="800" text-anchor="middle">${esc(yrs)}</text>`;
+      // Clean glowing arrow to next team in row
+      if (c < n - 1) {
+        const ax = x + logoSize + gapX / 2;
+        content += `<text x="${ax}" y="${cy + 14}" fill="#00E5FF" font-family="Arial,sans-serif" font-size="40" font-weight="900" text-anchor="middle">➔</text>`;
+      }
     });
   }
 
   const body = `
-    <rect x="36" y="28" width="8" height="32" rx="4" fill="#00E5FF"/>
-    <text x="56" y="51" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="22" font-weight="900" letter-spacing="2">PRIME PITCH</text>
-    <text x="236" y="51" fill="#00E5FF" font-family="Arial,sans-serif" font-size="18" font-weight="800" letter-spacing="1.5">•  IPL JOURNEY</text>
-    <rect x="${w - 156}" y="27" width="120" height="34" rx="17" fill="${diffColor}" fill-opacity="0.18" stroke="${diffColor}" stroke-width="2"/>
-    <text x="${w - 96}" y="49" fill="${diffColor}" font-family="Arial,sans-serif" font-size="15" font-weight="900" text-anchor="middle">${p.diff}</text>
-    <line x1="36" y1="80" x2="${w - 36}" y2="80" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1.5"/>
-    ${tracks}
-    ${nodes}
-    <rect x="36" y="${h - 60}" width="${w - 72}" height="38" rx="12" fill="#0F172A" stroke="#00E5FF" stroke-opacity="0.25" stroke-width="1.5"/>
-    <text x="${w / 2}" y="${h - 36}" fill="#CBD5E1" font-family="Arial,sans-serif" font-size="15" font-weight="700" text-anchor="middle">⚡ &lt;10s: +50 PTS   •   &lt;20s: +30 PTS   •   &lt;30s: +20 PTS   •   30s+: +10 PTS</text>`;
+    <rect x="32" y="26" width="8" height="32" rx="4" fill="#00E5FF"/>
+    <text x="52" y="50" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="24" font-weight="900" letter-spacing="2">PRIME PITCH</text>
+    <rect x="${w - 150}" y="25" width="118" height="34" rx="17" fill="${diffColor}" fill-opacity="0.18" stroke="${diffColor}" stroke-width="2"/>
+    <text x="${w - 91}" y="48" fill="${diffColor}" font-family="Arial,sans-serif" font-size="16" font-weight="900" text-anchor="middle">${p.diff}</text>
+    <line x1="32" y1="78" x2="${w - 32}" y2="78" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1.5"/>
+    ${content}`;
 
   return stadiumWrap(w, h, body);
 }
@@ -219,5 +214,5 @@ export async function renderRankingsSvg(env, scope, metric, chatId) {
     ${rowsSvg}`;
 
   return stadiumWrap(880, h, body);
-                         }
-          
+                       }
+                                   
