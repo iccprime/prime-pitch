@@ -30,14 +30,46 @@ export function countRoles(squad = []) {
   return c;
 }
 
-export function getCoachTip(squad = []) {
+export function analyzeSquad(squad = [], purse = 0) {
   const c = countRoles(squad);
-  if (squad.length >= SQUAD_MAX) return "Blitz VII complete! Ready for T10 League & Playoffs.";
-  if (c.WK < 1) return "Priority: Grab 1 Wicketkeeper (1 WK required).";
-  if (c.BAT < 2) return `Need ${2 - c.BAT} more Batter(s) for top-order firepower.`;
-  if (c.BOWL < 2) return `Need ${2 - c.BOWL} more Strike Bowler(s) for T10 defense.`;
-  if (c.AR < 1) return "Grab 1 All-Rounder to balance bat & ball.";
-  return "Core locked! Pick your best FLEX superstar.";
+  const pros = [];
+  const cons = [];
+  let batPow = 0, bowlPow = 0, clutchPow = 0;
+
+  for (const s of squad) {
+    const p = POOL_MAP[getId(s)];
+    if (!p) continue;
+    batPow += p.bat || 75;
+    bowlPow += p.bowl || 50;
+    clutchPow += p.clutch || 75;
+  }
+  const n = Math.max(1, squad.length);
+  const avgBat = Math.round(batPow / n);
+  const avgBowl = Math.round(bowlPow / n);
+
+  if (c.WK >= 1) pros.push("Reliable wicketkeeping core secured.");
+  else cons.push("Missing a specialist Wicketkeeper (1 WK mandatory).");
+
+  if (c.BAT >= 2 && avgBat >= 82) pros.push(`Explosive batting unit (Avg Rating ${avgBat}).`);
+  else if (c.BAT < 2) cons.push(`Light on specialist batters (${c.BAT}/2 filled).`);
+
+  if (c.BOWL >= 2 && avgBowl >= 72) pros.push("Lethal T10 bowling attack to defend totals.");
+  else if (c.BOWL < 2) cons.push(`Vulnerable bowling attack (${c.BOWL}/2 strike bowlers).`);
+
+  if (c.AR >= 1) pros.push("All-rounder adds crucial bat+ball flexibility.");
+  else cons.push("No All-Rounder yet — lacks middle-over balance.");
+
+  if (purse >= 15 && squad.length >= 4) pros.push(`Smart purse management (${fmtCr(purse)} left for late steals).`);
+  if (c.OS >= 3 && squad.length < 7) cons.push("Overseas quota maxed (3/3) — must buy Indian stars only.");
+
+  const score = (c.WK >= 1 ? 20 : 0) + Math.min(2, c.BAT) * 15 + Math.min(2, c.BOWL) * 15 + (c.AR >= 1 ? 15 : 0) + Math.min(20, Math.round((avgBat + avgBowl) / 9));
+  const grade = score >= 85 ? "S-TIER" : score >= 70 ? "A-TIER" : score >= 55 ? "B-TIER" : "C-TIER";
+  const shortTip = cons[0] || pros[0] || "Balanced Blitz VII ready for T10 Playoffs!";
+  return { grade, pros, cons, shortTip };
+}
+
+export function getCoachTip(squad = []) {
+  return analyzeSquad(squad, 0).shortTip;
 }
 
 function maxSafeBid(purse, count) {
