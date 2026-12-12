@@ -302,7 +302,6 @@ async function handleCallback(env, origin, cb) {
   const data = cb.data || "";
   if (data.startsWith("hl:")) return handleHiloCallback(env, origin, cb);
   if (data.startsWith("cl:")) return handleClashCallback(env, cb);
-  
   const chatId = String(cb.message.chat.id);
   const msgId = cb.message.message_id;
   const toast = (text, alert = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: alert });
