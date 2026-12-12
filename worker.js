@@ -239,7 +239,7 @@ async function handleMessage(env, origin, msg) {
   if (cmd === "/endclash") {
     return endClash(env, chatId, name);
   }
-
+  if (cmd === "/nextball") return nextClashBall(env, origin, chatId);
   if (cmd === "/pcard") {
     const target = msg.reply_to_message?.from && !msg.reply_to_message.from.is_bot ? msg.reply_to_message.from : msg.from;
     const tId = String(target.id);
@@ -301,7 +301,7 @@ async function handleMessage(env, origin, msg) {
 async function handleCallback(env, origin, cb) {
   const data = cb.data || "";
   if (data.startsWith("hl:")) return handleHiloCallback(env, origin, cb);
-  if (data.startsWith("cl:")) return handleClashCallback(env, cb);
+    if (data.startsWith("cl:")) return handleClashCallback(env, origin, cb);
   const chatId = String(cb.message.chat.id);
   const msgId = cb.message.message_id;
   const toast = (text, alert = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: alert });
