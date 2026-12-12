@@ -379,6 +379,10 @@ export default {
           headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" }
         });
       }
+          if (url.pathname === "/img/clash") {
+      const svg = await renderClashSvg(env, url.searchParams.get("chat") || "");
+      return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+              }
       if (url.pathname === "/img/profile") {
         const svg = await renderProfileSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
         return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
