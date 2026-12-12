@@ -130,7 +130,8 @@ async function startJourney(env, origin, chatId, replyToId = null) {
   const textPath = p.path.map(([t, y]) => `<b>${t}</b> (${y})`).join(" ➔ ");
   const fallback = `🏏 <b>PRIME PITCH • IPL JOURNEY</b> [${p.diff}]\n<blockquote>${textPath}</blockquote>\n💬 Type the player's name!`;
 
-  await sendCardPhoto(env, chatId, png, `💬 <b>Guess the player!</b> Timer started...`, kb, fallback, replyToId);
+  await sendCardPhoto(env, chatId, png, `💬 <b>Guess the player!</b> Timer started...`, kb, fallback, replyToId, true
+  );
   return null;
 }
 
