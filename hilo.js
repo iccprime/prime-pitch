@@ -21,7 +21,13 @@ const CATS = [
   { id: "t20i_w", label: "T20I CAREER WICKETS", type: "INTL" }
 ];
 
-// 100 Verified Cricket Stars (IPL + International)
+const WIKI_MAP = {
+  "R Ashwin": "Ravichandran Ashwin",
+  "KL Rahul": "KL Rahul",
+  "MS Dhoni": "MS Dhoni",
+  "AB de Villiers": "AB de Villiers"
+};
+
 const HILO_PLAYERS = [
   { n: "Virat Kohli", c: "IND", s: { ipl_r: 9336, ipl_6: 316, odi_r: 14255, odi_100: 51, test_r: 9230, test_100: 30, t20i_r: 4188 } },
   { n: "Rohit Sharma", c: "IND", s: { ipl_r: 7210, ipl_6: 323, odi_r: 11168, odi_100: 32, test_r: 4301, test_100: 12, t20i_r: 4231 } },
@@ -136,6 +142,32 @@ function getPts(rarity) {
   return { fast: 15, base: 10, color: "#34D399" };
 }
 
+async function fetchPlayerPhoto(name) {
+  try {
+    const title = (WIKI_MAP[name] || name).replace(/ /g, "_");
+    const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`, {
+      headers: { "User-Agent": "PrimePitchBot/1.0" },
+      cf: { cacheTtl: 86400 }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const imgUrl = data?.thumbnail?.source;
+    if (!imgUrl) return null;
+    const imgRes = await fetch(imgUrl, {
+      headers: { "User-Agent": "PrimePitchBot/1.0" },
+      cf: { cacheTtl: 86400 }
+    });
+    if (!imgRes.ok) return null;
+    const ct = imgRes.headers.get("content-type") || "image/jpeg";
+    const buf = new Uint8Array(await imgRes.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    return `data:${ct};base64,${btoa(bin)}`;
+  } catch {
+    return null;
+  }
+}
+
 function pickMatchup() {
   const wantType = Math.random() < 0.5 ? "IPL" : "INTL";
   const rRoll = Math.random();
@@ -166,12 +198,28 @@ function pickMatchup() {
   return { p1: 0, p2: 1, cat: "ipl_6", rarity: "EPIC" };
 }
 
-export function renderHiloSvg(p1Idx, p2Idx, catId, rarity) {
+export async function renderHiloSvg(p1Idx, p2Idx, catId, rarity) {
   const p1 = HILO_PLAYERS[p1Idx] || HILO_PLAYERS[0];
   const p2 = HILO_PLAYERS[p2Idx] || HILO_PLAYERS[1];
   const cat = CATS.find((c) => c.id === catId) || CATS[0];
   const { color } = getPts(rarity);
-  const w = 800, h = 360;
+  const w = 800, h = 440;
+
+  const [img1, img2] = await Promise.all([fetchPlayerPhoto(p1.n), fetchPlayerPhoto(p2.n)]);
+
+  const portrait = (cx, img, name, id) => {
+    const initials = name.split(" ").map((x) => x[0]).slice(0, 2).join("").toUpperCase();
+    if (img) {
+      return `
+        <clipPath id="${id}"><circle cx="${cx}" cy="248" r="74"/></clipPath>
+        <circle cx="${cx}" cy="248" r="80" fill="url(#spot)"/>
+        <image href="${img}" x="${cx - 74}" y="174" width="148" height="148" clip-path="url(#${id})" preserveAspectRatio="xMidYMid slice"/>
+        <circle cx="${cx}" cy="248" r="75" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2"/>`;
+    }
+    return `
+      <circle cx="${cx}" cy="248" r="74" fill="#1A1C26" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="2"/>
+      <text x="${cx}" y="264" fill="${color}" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${esc(initials)}</text>`;
+  };
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
@@ -181,28 +229,34 @@ export function renderHiloSvg(p1Idx, p2Idx, catId, rarity) {
       <stop offset="100%" stop-color="#090A0F"/>
     </linearGradient>
     <radialGradient id="ambient" cx="50%" cy="0%" r="85%">
-      <stop offset="0%" stop-color="${color}" stop-opacity="0.18"/>
+      <stop offset="0%" stop-color="${color}" stop-opacity="0.16"/>
       <stop offset="100%" stop-color="#090A0F" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="spot" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
     </radialGradient>
   </defs>
   <rect width="${w}" height="${h}" fill="url(#bg)"/>
   <rect width="${w}" height="${h}" fill="url(#ambient)"/>
 
-  <text x="40" y="46" fill="#FFFFFF" fill-opacity="0.85" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" letter-spacing="3">PRIME PITCH  ·  HIGHER OR LOWER</text>
-  <text x="${w - 40}" y="46" fill="${color}" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="900" letter-spacing="2.5" text-anchor="end">${rarity}</text>
-  <line x1="40" y1="64" x2="${w - 40}" y2="64" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
+  <text x="40" y="44" fill="#FFFFFF" fill-opacity="0.85" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="3">PRIME PITCH  ·  HIGHER OR LOWER</text>
+  <text x="${w - 40}" y="44" fill="${color}" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing="2.5" text-anchor="end">${rarity}</text>
+  <line x1="40" y1="62" x2="${w - 40}" y2="62" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
 
-  <text x="400" y="122" fill="${color}" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="900" letter-spacing="3" text-anchor="middle">${esc(cat.label)}</text>
-  <text x="400" y="146" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="700" letter-spacing="2" text-anchor="middle">WHO HAS MORE?</text>
+  <text x="400" y="114" fill="${color}" font-family="Arial,Helvetica,sans-serif" font-size="25" font-weight="900" letter-spacing="3" text-anchor="middle">${esc(cat.label)}</text>
+  <text x="400" y="138" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="700" letter-spacing="2.5" text-anchor="middle">WHO HAS MORE?</text>
 
-  <text x="200" y="232" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="30" font-weight="900" text-anchor="middle">${esc(p1.n)}</text>
-  <text x="200" y="264" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">${esc(p1.c)}</text>
+  ${portrait(205, img1, p1.n, "cp1")}
+  <text x="205" y="362" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="25" font-weight="900" text-anchor="middle">${esc(p1.n)}</text>
+  <text x="205" y="388" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800" letter-spacing="2.5" text-anchor="middle">${esc(p1.c)}</text>
 
-  <line x1="400" y1="185" x2="400" y2="290" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1"/>
-  <text x="400" y="244" fill="${color}" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" text-anchor="middle">VS</text>
+  <line x1="400" y1="184" x2="400" y2="335" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1"/>
+  <text x="400" y="266" fill="${color}" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" letter-spacing="1.5" text-anchor="middle">VS</text>
 
-  <text x="600" y="232" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="30" font-weight="900" text-anchor="middle">${esc(p2.n)}</text>
-  <text x="600" y="264" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">${esc(p2.c)}</text>
+  ${portrait(595, img2, p2.n, "cp2")}
+  <text x="595" y="362" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="25" font-weight="900" text-anchor="middle">${esc(p2.n)}</text>
+  <text x="595" y="388" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800" letter-spacing="2.5" text-anchor="middle">${esc(p2.c)}</text>
 </svg>`;
 }
 
@@ -227,7 +281,7 @@ export async function startHilo(env, origin, chatId, isPrivate, replyToId = null
   ).bind(chatId, roundId, m.p1, m.p2, m.cat, m.rarity, Date.now()).run();
   if (!ins.meta || ins.meta.changes !== 1) return true;
 
-  const png = cardPngUrl(origin, `/img/hilo?p1=${m.p1}&p2=${m.p2}&cat=${m.cat}&r=${m.rarity}&v=1`);
+  const png = cardPngUrl(origin, `/img/hilo?p1=${m.p1}&p2=${m.p2}&cat=${m.cat}&r=${m.rarity}&v=2`);
   const rows = [[
     { text: p1.n, callback_data: `hl:v:${roundId}:1` },
     { text: p2.n, callback_data: `hl:v:${roundId}:2` }
@@ -235,10 +289,18 @@ export async function startHilo(env, origin, chatId, isPrivate, replyToId = null
   if (!isPrivate) rows.push([{ text: "🔓 Reveal Results (15s)", callback_data: `hl:r:${roundId}` }]);
 
   const pts = getPts(m.rarity);
-  const caption = `📊 <b>${cat.label}</b> [${m.rarity}]\nTap who has more! (+${pts.fast} fastest / +${pts.base} right / -5 wrong)`;
-  const fallback = `📊 <b>HIGHER OR LOWER • ${cat.label}</b> [${m.rarity}]\n<b>${esc(p1.n)}</b> vs <b>${esc(p2.n)}</b>\nTap below to lock your vote!`;
+  const caption =
+    `📊 <b>${cat.label}</b>  •  <code>${m.rarity}</code>\n\n` +
+    `<b>${esc(p1.n)}</b>  vs  <b>${esc(p2.n)}</b>\n\n` +
+    `⚡ Fastest: <b>+${pts.fast}</b>  ·  ✅ Right: <b>+${pts.base}</b>  ·  ❌ Wrong: <b>-5</b>`;
 
-  await sendCardPhoto(env, chatId, png, caption, { inline_keyboard: rows }, fallback, replyToId, true);
+  const fallback =
+    `📊 <b>HIGHER OR LOWER</b>  •  <code>${m.rarity}</code>\n` +
+    `<i>${cat.label}</i>\n\n` +
+    `<b>${esc(p1.n)}</b>  vs  <b>${esc(p2.n)}</b>\n\n` +
+    `Tap below to lock your pick!`;
+
+    await sendCardPhoto(env, chatId, png, caption, { inline_keyboard: rows }, fallback, replyToId, true);
   return null;
 }
 
@@ -278,18 +340,23 @@ async function revealHilo(env, chatId, msgId, game) {
     const pts = i === 0 ? fast : base;
     const ms = Math.max(500, w.ts - game.started_at);
     await recordWin(env, chatId, w.uid, w.name, pts, ms, 1);
-    lines.push(`${i === 0 ? "⚡" : "✅"} <b>${esc(w.name)}</b> (+${pts} pts)`);
+    lines.push(`${i === 0 ? "⚡" : "✅"} <b>${esc(w.name)}</b>  +${pts} pts`);
   }
   for (const l of losers) {
     await deductWrong(env, chatId, l.uid);
-    lines.push(`❌ ${esc(l.name)} (-5 pts)`);
+    lines.push(`❌ ${esc(l.name)}  -5 pts`);
   }
 
-  const resText = lines.length ? `\n<blockquote>${lines.slice(0, 10).join("\n")}</blockquote>` : "\n<i>No votes locked!</i>";
+  const resBlock = lines.length
+    ? `\n\n<blockquote>${lines.slice(0, 10).join("\n")}</blockquote>`
+    : `\n\n<i>No votes locked this round.</i>`;
+
+  const row1 = v1 > v2 ? `🏆 <b>${esc(p1.n)}</b>  —  <b>${v1.toLocaleString()}</b>` : `▫️ ${esc(p1.n)}  —  ${v1.toLocaleString()}`;
+  const row2 = v2 > v1 ? `🏆 <b>${esc(p2.n)}</b>  —  <b>${v2.toLocaleString()}</b>` : `▫️ ${esc(p2.n)}  —  ${v2.toLocaleString()}`;
+
   const caption =
-    `📊 <b>${cat.label}</b> [${game.rarity}]\n` +
-    `${v1 > v2 ? "🏆 " : ""}<b>${esc(p1.n)}:</b> ${v1.toLocaleString()}\n` +
-    `${v2 > v1 ? "🏆 " : ""}<b>${esc(p2.n)}:</b> ${v2.toLocaleString()}${resText}`;
+    `📊 <b>${cat.label}</b>  •  <code>${game.rarity}</code>\n\n` +
+    `${row1}\n${row2}${resBlock}`;
 
   const kb = { inline_keyboard: [[{ text: "🔄 Next Matchup", callback_data: "hl:n" }]] };
   const edit = await tg(env, "editMessageCaption", { chat_id: chatId, message_id: msgId, caption, parse_mode: "HTML", reply_markup: kb });
@@ -299,7 +366,7 @@ async function revealHilo(env, chatId, msgId, game) {
 }
 
 export async function handleHiloCallback(env, origin, cb) {
-   const parts = (cb.data || "").split(":");
+  const parts = (cb.data || "").split(":");
   const action = parts[1];
   const chatId = String(cb.message.chat.id);
   const msgId = cb.message.message_id;
@@ -354,5 +421,4 @@ export async function endHilo(env, chatId, name) {
     text: `🛑 <b>Higher or Lower closed by ${esc(name)}.</b>`,
     reply_markup: { inline_keyboard: [[{ text: "🔄 Next Matchup", callback_data: "hl:n" }]] }
   });
-                                   }
-  
+}
