@@ -131,8 +131,7 @@ async function startJourney(env, origin, chatId, replyToId = null) {
   const textPath = p.path.map(([t, y]) => `<b>${t}</b> (${y})`).join(" ➔ ");
   const fallback = `🏏 <b>PRIME PITCH • IPL JOURNEY</b> [${p.diff}]\n<blockquote>${textPath}</blockquote>\n💬 Type the player's name!`;
 
-  await sendCardPhoto(env, chatId, png, `💬 <b>Guess the player!</b> Timer started...`, kb, fallback, replyToId, true
-  );
+  await sendCardPhoto(env, chatId, png, `💬 <b>Guess the player!</b> Timer started...`, kb, fallback, replyToId, true);
   return null;
 }
 
@@ -156,21 +155,24 @@ async function handleSetup(env, origin) {
     )`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS journey_history (
       chat_id TEXT PRIMARY KEY, recent_json TEXT DEFAULT '[]', last_winner_id TEXT, streak INTEGER DEFAULT 0
-    )`)
+    )`),
+    env.DB.prepare(HILO_TABLE_SQL)
   ]);
 
   const wh = await tg(env, "setWebhook", { url: `${origin}/webhook`, allowed_updates: ["message", "callback_query"] });
   await tg(env, "setMyCommands", {
     commands: [
       { command: "journey", description: "Play IPL Journey visual quiz" },
-      { command: "pcard", description: "View your esports stat card" },
+      { command: "hilo", description: "Play Higher or Lower stats showdown" },
+      { command: "pcard", description: "View your stat card" },
       { command: "ptable", description: "Group & Worldwide leaderboard" },
-      { command: "endjourney", description: "Admin: end current round" },
+      { command: "endjourney", description: "Admin: end current Journey round" },
+      { command: "endhilo", description: "Admin: end current Higher or Lower round" },
       { command: "pitch", description: "Commands & scoring guide" }
     ]
   });
 
-  return new Response(`✅ PRIME PITCH (IPL Journey Only) is LIVE!\n\nPlayers loaded: ${PLAYERS.length}\nWebhook: ${JSON.stringify(wh)}`, {
+  return new Response(`✅ PRIME PITCH (Journey + Higher or Lower) is LIVE!\n\nJourney Players: ${PLAYERS.length}\nWebhook: ${JSON.stringify(wh)}`, {
     headers: { "Content-Type": "text/plain; charset=utf-8" }
   });
 }
@@ -189,11 +191,12 @@ async function handleMessage(env, origin, msg) {
       text:
         `🏏 <b>PRIME PITCH ARENA</b>\n━━━━━━━━━━━━━━━━\n` +
         `• /journey — Guess the cricketer by IPL Journey\n` +
-        `• /pcard — Your esports stat card (or reply to scout)\n` +
+        `• /hilo — Higher or Lower (IPL + Intl Stats)\n` +
+        `• /pcard — Your stat card (or reply to scout)\n` +
         `• /ptable — Group & Worldwide Leaderboard\n` +
-        `• /endjourney — Force-end active round (Admins)\n\n` +
-        `⚡ <b>Speed Points:</b> &lt;10s: <b>+50</b> | &lt;20s: <b>+30</b> | &lt;30s: <b>+20</b> | 30s+: <b>+10</b>\n` +
-        `🔥 <b>Hot Streak:</b> +10 bonus pts per consecutive win!`
+        `• /endjourney &amp; /endhilo — End active round\n\n` +
+        `⚡ <b>Journey Speed:</b> &lt;10s: <b>+50</b> | &lt;20s: <b>+30</b> | &lt;30s: <b>+20</b> | 30s+: <b>+10</b>\n` +
+        `📊 <b>Higher or Lower:</b> Common / Rare / Epic matchups (-5 pts wrong)`
     });
   }
 
@@ -206,6 +209,21 @@ async function handleMessage(env, origin, msg) {
       });
     }
     return;
+  }
+
+  if (cmd === "/hilo") {
+    const active = await startHilo(env, origin, chatId, msg.chat.type === "private", msg.message_id);
+    if (active) {
+      return tg(env, "sendMessage", {
+        chat_id: chatId, reply_to_message_id: msg.message_id,
+        text: "⏳ A Higher or Lower round is already live! Tap above or use /endhilo."
+      });
+    }
+    return;
+  }
+
+  if (cmd === "/endhilo") {
+    return endHilo(env, chatId, name);
   }
 
   if (cmd === "/pcard") {
@@ -268,6 +286,8 @@ async function handleMessage(env, origin, msg) {
 
 async function handleCallback(env, origin, cb) {
   const data = cb.data || "";
+  if (data.startsWith("hl:")) return handleHiloCallback(env, origin, cb);
+
   const chatId = String(cb.message.chat.id);
   const msgId = cb.message.message_id;
   const toast = (text, alert = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: alert });
@@ -332,11 +352,17 @@ export default {
       if (url.pathname === "/img/journey") {
         const idx = parseInt(url.searchParams.get("idx") || "0", 10);
         const svg = await renderJourneySvg(idx);
-                return new Response(svg, {
-          headers: {
-            "Content-Type": "image/svg+xml",
-            "Cache-Control": "public, max-age=86400"
-          }
+        return new Response(svg, {
+          headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" }
+        });
+      }
+      if (url.pathname === "/img/hilo") {
+        const p1 = parseInt(url.searchParams.get("p1") || "0", 10);
+        const p2 = parseInt(url.searchParams.get("p2") || "1", 10);
+        const cat = url.searchParams.get("cat") || "ipl_r";
+        const r = url.searchParams.get("r") || "RARE";
+        return new Response(renderHiloSvg(p1, p2, cat, r), {
+          headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" }
         });
       }
       if (url.pathname === "/img/profile") {
