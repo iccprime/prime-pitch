@@ -1,6 +1,7 @@
 import { PLAYERS, esc, randId, norm, tg, cardPngUrl, sendCardPhoto, recordWin } from "./data.js";
 import { renderJourneySvg, renderProfileSvg, renderRankingsSvg } from "./cards.js";
 import { startHilo, handleHiloCallback, endHilo, renderHiloSvg, HILO_TABLE_SQL } from "./hilo.js";
+import { startClash, handleClashCallback, endClash, CLASH_TABLE_SQL, CLASH_HIST_SQL } from "./clash.js";
 
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
