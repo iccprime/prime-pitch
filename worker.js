@@ -9,7 +9,7 @@ import {
 
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
-const MEGA_CMDS = new Set(["/mega", "/mysquad", "/allsq", "/playoffs", "/manager", "/megatable", "/endmega"]);
+const MEGA_CMDS = new Set(["/mega", "/mysquad", "/allsq", "/playoffs", "/manager", "/megatable", "/endmega", "/next"]);
 
 function editDist(a, b) {
   const m = a.length, n = b.length;
