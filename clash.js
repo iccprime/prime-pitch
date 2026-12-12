@@ -1,4 +1,4 @@
-import { PLAYERS, esc, randId, tg, recordWin } from "./data.js";
+import { PLAYERS, esc, randId, tg, cardPngUrl, sendCardPhoto, recordWin } from "./data.js";
 import { CATS, HILO_PLAYERS } from "./hilo.js";
 import { RIVALRIES, CLASH_TRIVIA } from "./clash_data.js";
 
@@ -13,9 +13,9 @@ export const CLASH_HIST_SQL = `CREATE TABLE IF NOT EXISTS clash_history (
 )`;
 
 function phaseInfo(ball) {
-  if (ball <= 3) return { name: "POWERPLAY", diff: "E", runs: 4, emoji: "🟢" };
-  if (ball <= 7) return { name: "MIDDLE OVERS", diff: "M", runs: 6, emoji: "🟡" };
-  return { name: "DEATH OVERS", diff: "C", runs: 8, emoji: "🔴" };
+  if (ball <= 3) return { name: "POWERPLAY", diff: "E", runs: 4, emoji: "🟢", color: "#34D399" };
+  if (ball <= 7) return { name: "MIDDLE OVERS", diff: "M", runs: 6, emoji: "🟡", color: "#F5B841" };
+  return { name: "DEATH OVERS", diff: "C", runs: 8, emoji: "🔴", color: "#FF4D6D" };
 }
 
 function shuffle(arr) {
@@ -27,6 +27,77 @@ function shuffle(arr) {
   return a;
 }
 
+function cleanSvg(str) {
+  return String(str || "").replace(/[^\x20-\x7E]/g, "").trim();
+}
+
+function wrapLines(text, maxChars = 40) {
+  const words = cleanSvg(text).split(/\s+/);
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    if ((cur + " " + w).trim().length > maxChars) {
+      if (cur) lines.push(cur);
+      cur = w;
+    } else {
+      cur = (cur + " " + w).trim();
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, 3);
+}
+
+export function renderClashSvg(params) {
+  const ball = parseInt(params.get("b") || "1", 10);
+  const p = phaseInfo(ball);
+  const tA = cleanSvg(params.get("ta") || "TEAM A").toUpperCase();
+  const tB = cleanSvg(params.get("tb") || "TEAM B").toUpperCase();
+  const sA = params.get("sa") || "0";
+  const sB = params.get("sb") || "0";
+  const kind = cleanSvg(params.get("k") || "TRIVIA").toUpperCase();
+  const qText = params.get("q") || "";
+  const lines = wrapLines(qText, 38);
+  const w = 800, h = 420;
+
+  const qSvg = lines.map((line, i) => {
+    const y = 278 + i * 36;
+    return `<text x="400" y="${y}" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="800" text-anchor="middle">${esc(line)}</text>`;
+  }).join("");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#12131A"/>
+      <stop offset="100%" stop-color="#090A0F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="0%" r="85%">
+      <stop offset="0%" stop-color="${p.color}" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#090A0F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="${w}" height="${h}" fill="url(#bg)"/>
+  <rect width="${w}" height="${h}" fill="url(#glow)"/>
+
+  <text x="40" y="44" fill="#FFFFFF" fill-opacity="0.85" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="3">PRIME PITCH  ·  TEAM CLASH</text>
+  <text x="${w - 40}" y="44" fill="${p.color}" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing="2" text-anchor="end">BALL ${ball}/${TOTAL_BALLS}  ·  ${p.name}</text>
+  <line x1="40" y1="62" x2="${w - 40}" y2="62" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
+
+  <text x="200" y="114" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" letter-spacing="2" text-anchor="middle">${esc(tA)}</text>
+  <text x="200" y="164" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="48" font-weight="900" text-anchor="middle">${esc(sA)}</text>
+
+  <text x="400" y="148" fill="${p.color}" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" letter-spacing="2" text-anchor="middle">VS</text>
+
+  <text x="600" y="114" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" letter-spacing="2" text-anchor="middle">${esc(tB)}</text>
+  <text x="600" y="164" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="48" font-weight="900" text-anchor="middle">${esc(sB)}</text>
+
+  <line x1="40" y1="194" x2="${w - 40}" y2="194" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
+
+  <text x="400" y="232" fill="${p.color}" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing="3" text-anchor="middle">${esc(kind)}  ·  +${p.runs} RUNS PER RIGHT PICK</text>
+  ${qSvg}
+</svg>`;
+}
+
 function lobbyText(s) {
   const listA = Object.values(s.teamA).map((n) => `• ${esc(n)}`).join("\n") || "<i>Waiting for players...</i>";
   const listB = Object.values(s.teamB).map((n) => `• ${esc(n)}`).join("\n") || "<i>Waiting for players...</i>";
@@ -35,8 +106,11 @@ function lobbyText(s) {
     `<b>${esc(s.nameA)}</b>  vs  <b>${esc(s.nameB)}</b>\n\n` +
     `<b>${esc(s.nameA)} (${Object.keys(s.teamA).length})</b>\n<blockquote>${listA}</blockquote>\n` +
     `<b>${esc(s.nameB)} (${Object.keys(s.teamB).length})</b>\n<blockquote>${listB}</blockquote>\n` +
-    `⚡ 10 Balls (Trivia + Hilo + Journey)  •  15s per ball\n` +
-    `🏆 Winners: <b>+30 pts</b>  •  MVP: <b>+20 pts</b>`
+    `📖 <b>HOW TO PLAY</b>\n` +
+    `• Join a team &amp; tap the right option each ball (15s)\n` +
+    `• Every right pick scores: <b>+4</b> (Balls 1-3) · <b>+6</b> (4-7) · <b>+8</b> (8-10)\n` +
+    `• Fastest right pick adds <b>+2 Bonus Runs</b>\n\n` +
+    `🏆 <b>Rewards:</b> Winning Team <b>+30 pts</b>  •  Match MVP <b>+20 pts</b>`
   );
 }
 
@@ -59,7 +133,6 @@ async function buildBall(env, chatId, s) {
   const phase = phaseInfo(s.ball);
   const type = s.sched[s.ball - 1];
 
-  // 1. TRIVIA MCQ
   if (type === "T") {
     const hist = await env.DB.prepare("SELECT recent_json FROM clash_history WHERE chat_id = ?").bind(chatId).first();
     let recent = [];
@@ -74,10 +147,9 @@ async function buildBall(env, chatId, s) {
     if (recent.length > Math.floor(CLASH_TRIVIA.length * 0.9)) recent = recent.slice(-80);
     await env.DB.prepare("INSERT OR REPLACE INTO clash_history (chat_id, recent_json) VALUES (?, ?)").bind(chatId, JSON.stringify(recent)).run();
 
-    return { kind: "TRIVIA", prompt: esc(q.q), opts: q.o, ans: q.a, reveal: q.o[q.a] };
+    return { kind: "TRIVIA", cardQ: q.q, prompt: esc(q.q), opts: q.o, ans: q.a, reveal: q.o[q.a] };
   }
 
-  // 2. LIVE HILO STAT DUEL
   if (type === "H") {
     const band = phase.diff === "C" ? [0.005, 0.10] : phase.diff === "M" ? [0.10, 0.20] : [0.20, 0.35];
     for (const cat of shuffle(CATS)) {
@@ -96,35 +168,36 @@ async function buildBall(env, chatId, s) {
         s.usedH.push(i1, i2);
         const p1 = HILO_PLAYERS[i1], p2 = HILO_PLAYERS[i2];
         const v1 = p1.s[cat.id], v2 = p2.s[cat.id];
-        const ans = v1 > v2 ? 0 : 1;
         return {
           kind: "STAT DUEL",
+          cardQ: `Who has more ${cat.label}? ${p1.n} vs ${p2.n}`,
           prompt: `Who has more <b>${esc(cat.label)}</b>?\n<b>${esc(p1.n)}</b>  vs  <b>${esc(p2.n)}</b>`,
           opts: [p1.n, p2.n],
-          ans,
+          ans: v1 > v2 ? 0 : 1,
           reveal: `${p1.n} (${v1.toLocaleString()}) vs ${p2.n} (${v2.toLocaleString()})`
         };
       }
     }
   }
 
-  // 3. MINI IPL JOURNEY
   const pool = PLAYERS.map((p, i) => ({ p, i })).filter((x) => !s.usedJ.includes(x.i));
   const pick = pool[Math.floor(Math.random() * pool.length)] || { p: PLAYERS[0], i: 0 };
   s.usedJ.push(pick.i);
   const decoys = shuffle(PLAYERS.filter((_, i) => i !== pick.i)).slice(0, 3).map((x) => x.name);
   const opts = shuffle([pick.p.name, ...decoys]);
-  const path = pick.p.path.map(([t, y]) => `<b>${t}</b> (${y})`).join(" ➔ ");
+  const plainPath = pick.p.path.map(([t, y]) => `${t} (${y})`).join(" -> ");
+  const htmlPath = pick.p.path.map(([t, y]) => `<b>${t}</b> (${y})`).join(" ➔ ");
   return {
     kind: "IPL JOURNEY",
-    prompt: `Guess the player from this IPL path:\n<blockquote>${path}</blockquote>`,
+    cardQ: plainPath,
+    prompt: `Guess the player from this IPL path:\n<blockquote>${htmlPath}</blockquote>`,
     opts,
     ans: opts.indexOf(pick.p.name),
     reveal: pick.p.name
   };
 }
 
-async function sendBall(env, chatId, s) {
+async function sendBall(env, origin, chatId, s) {
   const phase = phaseInfo(s.ball);
   const q = await buildBall(env, chatId, s);
   s.cur = { ...q, votes: {}, started: Date.now() };
@@ -140,18 +213,24 @@ async function sendBall(env, chatId, s) {
   }
   btnRows.push([{ text: "🔓 Reveal Ball (15s)", callback_data: `cl:r:${s.id}:${s.ball}` }]);
 
-  const text =
-    `${phase.emoji} <b>BALL ${s.ball}/${TOTAL_BALLS}  •  ${phase.name}</b>  (+${phase.runs} Runs)\n` +
-    `<b>${esc(s.nameA)}</b> ${s.scoreA}  —  ${s.scoreB} <b>${esc(s.nameB)}</b>\n\n` +
-    `📌 <i>${q.kind}</i>\n${q.prompt}`;
+  const qs = new URLSearchParams({
+    b: String(s.ball), ta: s.nameA, tb: s.nameB,
+    sa: String(s.scoreA), sb: String(s.scoreB),
+    k: q.kind, q: q.cardQ, t: String(Date.now())
+  }).toString();
+  const png = cardPngUrl(origin, `/img/clash?${qs}`);
 
-  await tg(env, "sendMessage", {
-    chat_id: chatId, text, parse_mode: "HTML",
-    reply_markup: { inline_keyboard: btnRows }
-  });
+  const caption =
+    `${phase.emoji} <b>BALL ${s.ball}/${TOTAL_BALLS}  •  ${phase.name}</b>\n\n` +
+    `<b>${esc(s.nameA)}</b>  ${s.scoreA}  —  ${s.scoreB}  <b>${esc(s.nameB)}</b>\n\n` +
+    `🎯 Right pick: <b>+${phase.runs} Runs</b>  ·  ⚡ Fastest: <b>+2 Bonus</b>`;
+
+  const fallback = `${caption}\n\n📌 <i>${q.kind}</i>\n${q.prompt}`;
+
+  await sendCardPhoto(env, chatId, png, caption, { inline_keyboard: btnRows }, fallback, null, true);
 }
 
-export async function startClash(env, chatId, hostId, hostName, replyToId = null) {
+export async function startClash(env, origin, chatId, hostId, hostName, replyToId = null) {
   const existing = await env.DB.prepare("SELECT * FROM clash_games WHERE chat_id = ?").bind(chatId).first();
   if (existing) {
     if (Date.now() - existing.updated_at > 10 * 60 * 1000) {
@@ -182,7 +261,7 @@ export async function startClash(env, chatId, hostId, hostName, replyToId = null
   return null;
 }
 
-export async function handleClashCallback(env, cb) {
+export async function handleClashCallback(env, origin, cb) {
   const parts = (cb.data || "").split(":");
   const action = parts[1];
   const matchId = parts[2];
@@ -196,7 +275,6 @@ export async function handleClashCallback(env, cb) {
   if (!row) return toast("Match already ended!", true);
   const s = JSON.parse(row.state_json);
 
-  // JOIN TEAM
   if (action === "j") {
     if (s.phase !== "lobby") return toast("Match already started!", true);
     let side = parts[3];
@@ -215,7 +293,6 @@ export async function handleClashCallback(env, cb) {
     });
   }
 
-  // START MATCH
   if (action === "s") {
     if (s.phase !== "lobby") return toast("Already live!");
     if (!Object.keys(s.teamA).length || !Object.keys(s.teamB).length) {
@@ -226,12 +303,11 @@ export async function handleClashCallback(env, cb) {
     await toast("Match started!");
     await tg(env, "editMessageText", {
       chat_id: chatId, message_id: msgId, parse_mode: "HTML",
-      text: `🏏 <b>MATCH LIVE: ${esc(s.nameA)} vs ${esc(s.nameB)}</b>\n10 Balls • Get ready!`
+      text: `🏏 <b>MATCH LIVE: ${esc(s.nameA)} vs ${esc(s.nameB)}</b>\n10 Balls  •  Every right pick scores runs!`
     });
-    return sendBall(env, chatId, s);
+    return sendBall(env, origin, chatId, s);
   }
 
-  // VOTE ON BALL
   if (action === "v") {
     const bNum = parseInt(parts[3], 10);
     const pick = parseInt(parts[4], 10);
@@ -246,7 +322,6 @@ export async function handleClashCallback(env, cb) {
     return toast(`🔒 Locked: ${s.cur.opts[pick]}`);
   }
 
-  // REVEAL BALL
   if (action === "r") {
     const bNum = parseInt(parts[3], 10);
     if (s.phase !== "live" || s.ball !== bNum || !s.cur) return toast("Already revealed!", true);
@@ -256,52 +331,41 @@ export async function handleClashCallback(env, cb) {
     await toast("Revealing ball...");
     const phase = phaseInfo(s.ball);
     const q = s.cur;
-    let cA = 0, cB = 0;
     const right = [];
 
     for (const [id, v] of Object.entries(q.votes)) {
-      if (v.pick === q.ans) {
-        if (v.side === "A") cA++; else cB++;
-        right.push({ id, ...v });
-        s.mvp[id] = { name: v.name, pts: (s.mvp[id]?.pts || 0) + 1 };
-      }
+      if (v.pick === q.ans) right.push({ id, ...v });
     }
     right.sort((a, b) => a.ts - b.ts);
-    let fastLine = "";
-    if (right.length) {
-      const f = right[0];
-      s.mvp[f.id].pts += 2;
-      fastLine = `\n⚡ Fastest: <b>${esc(f.name)}</b> (+2 MVP)`;
+
+    const scorerLines = [];
+    for (let i = 0; i < right.length; i++) {
+      const r = right[i];
+      const earned = phase.runs + (i === 0 ? 2 : 0);
+      if (r.side === "A") s.scoreA += earned;
+      else s.scoreB += earned;
+      s.mvp[r.id] = { name: r.name, pts: (s.mvp[r.id]?.pts || 0) + earned };
+      const tag = r.side === "A" ? s.nameA : s.nameB;
+      scorerLines.push(`${i === 0 ? "⚡" : "✅"} <b>${esc(r.name)}</b> (${esc(tag)})  <b>+${earned} Runs</b>`);
     }
 
-    const rateA = cA / Math.max(1, Object.keys(s.teamA).length);
-    const rateB = cB / Math.max(1, Object.keys(s.teamB).length);
-    let ballVerdict = "▫️ Dot Ball (0 Runs)";
-    if (rateA > rateB) {
-      s.scoreA += phase.runs;
-      ballVerdict = `🏏 <b>${esc(s.nameA)}</b> takes the ball! (+${phase.runs} Runs)`;
-    } else if (rateB > rateA) {
-      s.scoreB += phase.runs;
-      ballVerdict = `🏏 <b>${esc(s.nameB)}</b> takes the ball! (+${phase.runs} Runs)`;
-    } else if (cA > 0 && cB > 0) {
-      const half = phase.runs / 2;
-      s.scoreA += half;
-      s.scoreB += half;
-      ballVerdict = `🤝 Tied Ball! (+${half} Runs each)`;
-    }
+    const scorersBlock = scorerLines.length
+      ? `\n\n<blockquote>${scorerLines.slice(0, 8).join("\n")}</blockquote>`
+      : `\n\n<i>▫️ Dot Ball — nobody picked the right answer!</i>`;
 
-    const resMsg =
+    const resCaption =
       `${phase.emoji} <b>BALL ${s.ball}/${TOTAL_BALLS} RESULT</b>\n\n` +
-      `✅ Answer: <b>${esc(q.reveal)}</b>\n` +
-      `${ballVerdict}${fastLine}\n\n` +
-      `📊 <b>${esc(s.nameA)}</b> ${s.scoreA}  —  ${s.scoreB} <b>${esc(s.nameB)}</b>`;
+      `✅ Answer: <b>${esc(q.reveal)}</b>${scorersBlock}\n\n` +
+      `📊 <b>${esc(s.nameA)}</b>  ${s.scoreA}  —  ${s.scoreB}  <b>${esc(s.nameB)}</b>`;
 
-    await tg(env, "editMessageText", { chat_id: chatId, message_id: msgId, text: resMsg, parse_mode: "HTML" });
+    const edit = await tg(env, "editMessageCaption", { chat_id: chatId, message_id: msgId, caption: resCaption, parse_mode: "HTML" });
+    if (!edit || !edit.ok) {
+      await tg(env, "editMessageText", { chat_id: chatId, message_id: msgId, text: resCaption, parse_mode: "HTML" });
+    }
 
-    // NEXT BALL OR FULL SCORECARD
     if (s.ball < TOTAL_BALLS) {
       s.ball += 1;
-      return sendBall(env, chatId, s);
+      return sendBall(env, origin, chatId, s);
     }
 
     await env.DB.prepare("DELETE FROM clash_games WHERE chat_id = ? AND match_id = ?").bind(chatId, matchId).run();
@@ -318,7 +382,7 @@ export async function handleClashCallback(env, cb) {
     if (mvpList.length) {
       const [mId, mObj] = mvpList[0];
       await recordWin(env, chatId, mId, mObj.name, 20, 5000, 1);
-      mvpLine = `\n🏅 <b>Match MVP:</b> ${esc(mObj.name)} (+20 bonus pts)`;
+      mvpLine = `\n\n🏅 <b>Match MVP:</b> ${esc(mObj.name)} (${mObj.pts} Runs • +20 bonus pts)`;
     }
 
     const headline = winSide === "TIE"
@@ -329,8 +393,8 @@ export async function handleClashCallback(env, cb) {
       chat_id: chatId, parse_mode: "HTML",
       text:
         `🏁 <b>FULL-TIME SCORECARD</b>\n\n` +
-        `${headline}\n` +
-        `<blockquote><b>${esc(s.nameA)}</b>  ${s.scoreA}  —  ${s.scoreB}  <b>${esc(s.nameB)}</b></blockquote>` +
+        `${headline}\n\n` +
+        `<blockquote><b>${esc(s.nameA)}</b>   ${s.scoreA}  —  ${s.scoreB}   <b>${esc(s.nameB)}</b></blockquote>` +
         `${mvpLine}\n\nType /clash to start a rematch!`
     });
   }
@@ -341,4 +405,4 @@ export async function endClash(env, chatId, name) {
   if (!row) return tg(env, "sendMessage", { chat_id: chatId, text: "No active /clash match right now!" });
   await env.DB.prepare("DELETE FROM clash_games WHERE chat_id = ? AND match_id = ?").bind(chatId, row.match_id).run();
   return tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `🛑 <b>Team Clash closed by ${esc(name)}.</b>` });
-    }
+}
