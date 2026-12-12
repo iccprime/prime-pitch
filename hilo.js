@@ -8,7 +8,7 @@ export const HILO_TABLE_SQL = `CREATE TABLE IF NOT EXISTS hilo_games (
   cat_id TEXT, rarity TEXT, votes_json TEXT DEFAULT '{}', started_at INTEGER
 )`;
 
-const CATS = [
+export const CATS = [
   { id: "ipl_r", label: "IPL CAREER RUNS", type: "IPL" },
   { id: "ipl_6", label: "IPL CAREER SIXES", type: "IPL" },
   { id: "ipl_w", label: "IPL CAREER WICKETS", type: "IPL" },
@@ -29,7 +29,7 @@ const WIKI_MAP = {
   "AB de Villiers": "AB de Villiers"
 };
 
-const HILO_PLAYERS = [
+export const HILO_PLAYERS = [
   { n: "Virat Kohli", c: "IND", s: { ipl_r: 9336, ipl_6: 316, odi_r: 14255, odi_100: 51, test_r: 9230, test_100: 30, t20i_r: 4188 } },
   { n: "Rohit Sharma", c: "IND", s: { ipl_r: 7210, ipl_6: 323, odi_r: 11168, odi_100: 32, test_r: 4301, test_100: 12, t20i_r: 4231 } },
   { n: "Shikhar Dhawan", c: "IND", s: { ipl_r: 6769, ipl_6: 152, odi_r: 6793, odi_100: 17, test_r: 2315, test_100: 7, t20i_r: 1759 } },
