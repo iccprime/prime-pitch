@@ -331,7 +331,12 @@ export default {
       if (url.pathname === "/img/journey") {
         const idx = parseInt(url.searchParams.get("idx") || "0", 10);
         const svg = await renderJourneySvg(idx);
-        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+                return new Response(svg, {
+          headers: {
+            "Content-Type": "image/svg+xml",
+            "Cache-Control": "public, max-age=86400"
+          }
+        });
       }
       if (url.pathname === "/img/profile") {
         const svg = await renderProfileSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
