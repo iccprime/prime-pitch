@@ -88,7 +88,12 @@ async function fetchPortrait(name) {
 }
 
 async function fetchTeamLogo(code) {
-  return toDataUri(`https://raw.githubusercontent.com/iccprime/prime-pitch/main/logos/${code.toLowerCase()}.png`);
+  const up = code.toUpperCase();
+  const lo = code.toLowerCase();
+  return (
+    (await toDataUri(`https://raw.githubusercontent.com/iccprime/prime-pitch/main/logos/${up}.png`)) ||
+    (await toDataUri(`https://raw.githubusercontent.com/iccprime/prime-pitch/main/logos/${lo}.png`))
+  );
 }
 
 async function fetchPfp(env, userId) {
