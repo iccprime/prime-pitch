@@ -243,7 +243,7 @@ export async function renderHiloSvg(p1Idx, p2Idx, catId, rarity) {
       return `
         <clipPath id="${id}"><circle cx="${cx}" cy="248" r="74"/></clipPath>
         <circle cx="${cx}" cy="248" r="80" fill="url(#spot)"/>
-        <image href="${img}" x="${cx - 74}" y="174" width="148" height="148" clip-path="url(#${id})" preserveAspectRatio="xMidYMid slice"/>
+        <image href="${img}" x="${cx - 74}" y="174" width="148" height="148" clip-path="url(#${id})" preserveAspectRatio="xMidYMin slice"/>
         <circle cx="${cx}" cy="248" r="75" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2"/>`;
     }
     return `
@@ -311,7 +311,7 @@ export async function startHilo(env, origin, chatId, isPrivate, replyToId = null
   ).bind(chatId, roundId, m.p1, m.p2, m.cat, m.rarity, Date.now()).run();
   if (!ins.meta || ins.meta.changes !== 1) return true;
 
-  const png = cardPngUrl(origin, `/img/hilo?p1=${m.p1}&p2=${m.p2}&cat=${m.cat}&r=${m.rarity}&v=2`);
+  const png = cardPngUrl(origin, `/img/hilo?p1=${m.p1}&p2=${m.p2}&cat=${m.cat}&r=${m.rarity}&v=3`);
   const rows = [[
     { text: p1.n, callback_data: `hl:v:${roundId}:1` },
     { text: p2.n, callback_data: `hl:v:${roundId}:2` }
