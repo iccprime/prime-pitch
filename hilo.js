@@ -159,7 +159,7 @@ async function urlToDataUri(imgUrl) {
   } catch { return null; }
 }
 
-async function fetchPlayerPhoto(name) {
+export async function fetchPlayerPhoto(name) {
   const fullName = WIKI_MAP[name] || name;
 
   // 1. Primary: TheSportsDB (Official Cricket Cutouts & Portraits)
