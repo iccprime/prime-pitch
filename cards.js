@@ -2,41 +2,21 @@ import { PLAYERS, TEAM_COLORS, esc, getTier, tg } from "./data.js";
 
 const LOGO_BASE = "https://raw.githubusercontent.com/iccprime/prime-pitch/main/logos";
 
-function cleanSvgName(s = "Player", max = 16) {
-  const cleaned = String(s).replace(/[^\x20-\x7E]/g, "").replace(/\s+/g, " ").trim();
-  return (cleaned || "Player").slice(0, max);
+function cleanSvgName(s = "Player", max = 18) {
+  const normalized = String(s)
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\x20-\x7E]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return (normalized || "Player").slice(0, max);
 }
 
-function stadiumWrap(w, h, inner, accent = "#00E5FF") {
+function editorialWrap(w, h, inner) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#111B2E"/>
-      <stop offset="55%" stop-color="#0A101C"/>
-      <stop offset="100%" stop-color="#060910"/>
-    </linearGradient>
-    <radialGradient id="spot" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.14"/>
-      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="topGlow" cx="50%" cy="0%" r="75%">
-      <stop offset="0%" stop-color="${accent}" stop-opacity="0.28"/>
-      <stop offset="60%" stop-color="${accent}" stop-opacity="0.05"/>
-      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="track" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#00E676"/>
-      <stop offset="100%" stop-color="${accent}"/>
-    </linearGradient>
-    <pattern id="diag" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
-      <line x1="0" y1="0" x2="0" y2="24" stroke="#FFFFFF" stroke-opacity="0.025" stroke-width="2"/>
-    </pattern>
-  </defs>
-  <rect width="${w}" height="${h}" rx="28" fill="url(#bg)"/>
-  <rect width="${w}" height="${h}" rx="28" fill="url(#diag)"/>
-  <rect width="${w}" height="${h}" rx="28" fill="url(#topGlow)"/>
-  <rect x="4" y="4" width="${w - 8}" height="${h - 8}" rx="24" fill="none" stroke="${accent}" stroke-width="2.5" stroke-opacity="0.55"/>
+  <rect width="${w}" height="${h}" rx="16" fill="#09090B"/>
+  <rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="15" fill="none" stroke="#27272A" stroke-width="2"/>
   ${inner}
 </svg>`;
 }
@@ -54,17 +34,17 @@ async function fetchLogoDataUri(team) {
 
 export async function renderJourneySvg(idx) {
   const p = PLAYERS[idx] || PLAYERS[0];
-  const diffColor = p.diff === "HARD" ? "#FF3D57" : p.diff === "MEDIUM" ? "#FFB300" : "#00E676";
+  const diffColor = p.diff === "HARD" ? "#EF4444" : p.diff === "MEDIUM" ? "#D4AF37" : "#22C55E";
   const steps = p.path;
 
   const maxPerRow = steps.length <= 3 ? steps.length : steps.length <= 6 ? 3 : 4;
   const rows = Math.ceil(steps.length / maxPerRow);
   const logoSize = maxPerRow === 4 ? 128 : 148;
   const gapX = maxPerRow === 4 ? 54 : 74;
-  const rowH = logoSize + 72;
+  const rowH = logoSize + 68;
 
   const w = 800;
-  const h = 105 + rows * rowH + 22;
+  const h = 104 + rows * rowH + 24;
 
   const uniqueTeams = [...new Set(steps.map(([t]) => t))];
   const logoMap = {};
@@ -76,44 +56,41 @@ export async function renderJourneySvg(idx) {
     const n = rowSteps.length;
     const totalW = n * logoSize + (n - 1) * gapX;
     const startX = (w - totalW) / 2;
-    const topY = 108 + r * rowH;
+    const topY = 106 + r * rowH;
     const cy = topY + logoSize / 2;
 
     rowSteps.forEach(([team, yrs], c) => {
       const x = startX + c * (logoSize + gapX);
       const cx = x + logoSize / 2;
-      const tc = TEAM_COLORS[team] || { bg: "#1E293B", fg: "#FFFFFF" };
+      const tc = TEAM_COLORS[team] || { bg: "#18181B", fg: "#FAFAFA" };
       const logo = logoMap[team];
 
-      content += `<circle cx="${cx}" cy="${cy}" r="${logoSize * 0.52}" fill="url(#spot)"/>`;
       if (logo) {
         content += `<image href="${logo}" x="${x}" y="${topY}" width="${logoSize}" height="${logoSize}" preserveAspectRatio="xMidYMid meet"/>`;
       } else {
         content += `
-          <rect x="${x + 10}" y="${topY + 10}" width="${logoSize - 20}" height="${logoSize - 20}" rx="22" fill="${tc.bg}"/>
-          <text x="${cx}" y="${cy + 12}" fill="${tc.fg}" font-family="Arial,sans-serif" font-size="34" font-weight="900" text-anchor="middle">${esc(team)}</text>`;
+          <rect x="${x + 12}" y="${topY + 12}" width="${logoSize - 24}" height="${logoSize - 24}" rx="12" fill="${tc.bg}"/>
+          <text x="${cx}" y="${cy + 12}" fill="${tc.fg}" font-family="Helvetica,Arial,sans-serif" font-size="32" font-weight="800" text-anchor="middle">${esc(team)}</text>`;
       }
 
       content += `
-        <rect x="${cx - 64}" y="${topY + logoSize + 10}" width="128" height="34" rx="17" fill="#162236" stroke="#00E5FF" stroke-opacity="0.3" stroke-width="1.5"/>
-        <text x="${cx}" y="${topY + logoSize + 33}" fill="#F8FAFC" font-family="Arial,sans-serif" font-size="18" font-weight="800" text-anchor="middle">${esc(yrs)}</text>`;
+        <text x="${cx}" y="${topY + logoSize + 30}" fill="#A1A1AA" font-family="Helvetica,Arial,sans-serif" font-size="18" font-weight="700" letter-spacing="1" text-anchor="middle">${esc(yrs)}</text>`;
 
       if (c < n - 1) {
         const ax = x + logoSize + gapX / 2;
-        content += `<text x="${ax}" y="${cy + 14}" fill="#00E5FF" font-family="Arial,sans-serif" font-size="40" font-weight="900" text-anchor="middle">➔</text>`;
+        content += `<text x="${ax}" y="${cy + 10}" fill="#52525B" font-family="Helvetica,Arial,sans-serif" font-size="30" font-weight="700" text-anchor="middle">→</text>`;
       }
     });
   }
 
   const body = `
-    <rect x="32" y="26" width="8" height="32" rx="4" fill="#00E5FF"/>
-    <text x="52" y="50" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="24" font-weight="900" letter-spacing="2">PRIME PITCH</text>
-    <rect x="${w - 150}" y="25" width="118" height="34" rx="17" fill="${diffColor}" fill-opacity="0.18" stroke="${diffColor}" stroke-width="2"/>
-    <text x="${w - 91}" y="48" fill="${diffColor}" font-family="Arial,sans-serif" font-size="16" font-weight="900" text-anchor="middle">${p.diff}</text>
-    <line x1="32" y1="78" x2="${w - 32}" y2="78" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1.5"/>
+    <text x="36" y="48" fill="#FAFAFA" font-family="Helvetica,Arial,sans-serif" font-size="20" font-weight="800" letter-spacing="3">PRIME PITCH</text>
+    <text x="210" y="48" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="16" font-weight="600" letter-spacing="2">IPL JOURNEY</text>
+    <text x="${w - 36}" y="48" fill="${diffColor}" font-family="Helvetica,Arial,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="end">${p.diff}</text>
+    <line x1="36" y1="74" x2="${w - 36}" y2="74" stroke="#27272A" stroke-width="1.5"/>
     ${content}`;
 
-  return stadiumWrap(w, h, body);
+  return editorialWrap(w, h, body);
 }
 
 async function fetchPfpDataUri(env, userId) {
@@ -140,63 +117,67 @@ export async function renderProfileSvg(env, chatId, userId) {
 
   const gcRankRes = await env.DB.prepare("SELECT COUNT(*) + 1 AS r FROM group_stats WHERE chat_id = ? AND points > ?").bind(chatId, row.points).first();
   const glRankRes = await env.DB.prepare("SELECT COUNT(*) + 1 AS r FROM global_stats WHERE points > ?").bind(wRow ? wRow.points : 0).first();
-  const gcRank = gRow ? `#${gcRankRes.r}` : "-";
-  const glRank = wRow ? `#${glRankRes.r}` : "-";
+  const gcRank = gRow ? `#${gcRankRes.r}` : "—";
+  const glRank = wRow ? `#${glRankRes.r}` : "—";
 
   const tier = getTier(row.points);
-  const tierTheme = tier === "PRIME LEGEND" ? "#FFD700" : tier === "MATCH WINNER" ? "#C084FC" : tier === "IMPACT PLAYER" ? "#00E676" : "#00E5FF";
   const nextCap = row.points >= 2500 ? 5000 : row.points >= 1000 ? 2500 : row.points >= 400 ? 1000 : 400;
   const pct = Math.min(1, row.points / nextCap);
 
   const pfp = await fetchPfpDataUri(env, userId);
-  const safeName = cleanSvgName(row.name, 16);
+  const safeName = cleanSvgName(row.name, 18);
   const initials = safeName.slice(0, 2).toUpperCase();
-  const fastest = row.fastest_ms ? `${(row.fastest_ms / 1000).toFixed(1)}s` : "--";
-  const avg = row.solved ? `${(row.total_ms / row.solved / 1000).toFixed(1)}s` : "--";
+  const fastest = row.fastest_ms ? `${(row.fastest_ms / 1000).toFixed(1)}s` : "—";
+  const avg = row.solved ? `${(row.total_ms / row.solved / 1000).toFixed(1)}s` : "—";
 
-  const w = 620, h = 820, cx = 310;
+  const w = 640, h = 760, cx = 320;
 
   const avatar = pfp
-    ? `<clipPath id="av"><circle cx="${cx}" cy="195" r="82"/></clipPath>
-       <circle cx="${cx}" cy="195" r="96" fill="none" stroke="${tierTheme}" stroke-width="2" stroke-opacity="0.35"/>
-       <circle cx="${cx}" cy="195" r="88" fill="none" stroke="${tierTheme}" stroke-width="5"/>
-       <image href="${pfp}" x="${cx - 82}" y="113" width="164" height="164" clip-path="url(#av)" preserveAspectRatio="xMidYMid slice"/>`
-    : `<circle cx="${cx}" cy="195" r="96" fill="none" stroke="${tierTheme}" stroke-width="2" stroke-opacity="0.35"/>
-       <circle cx="${cx}" cy="195" r="86" fill="#131F35" stroke="${tierTheme}" stroke-width="5"/>
-       <text x="${cx}" y="216" fill="${tierTheme}" font-family="Arial,sans-serif" font-size="60" font-weight="900" text-anchor="middle">${esc(initials)}</text>`;
-
-  const tile = (x, y, label, val, color) => `
-    <rect x="${x}" y="${y}" width="260" height="126" rx="20" fill="#0F1829" stroke="#FFFFFF" stroke-opacity="0.09" stroke-width="1.5"/>
-    <rect x="${x + 90}" y="${y}" width="80" height="4" rx="2" fill="${color}"/>
-    <text x="${x + 130}" y="${y + 42}" fill="#94A3B8" font-family="Arial,sans-serif" font-size="16" font-weight="800" letter-spacing="1.5" text-anchor="middle">${label}</text>
-    <text x="${x + 130}" y="${y + 96}" fill="${color}" font-family="Arial,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${val}</text>`;
+    ? `<clipPath id="av"><circle cx="${cx}" cy="176" r="68"/></clipPath>
+       <image href="${pfp}" x="${cx - 68}" y="108" width="136" height="136" clip-path="url(#av)" preserveAspectRatio="xMidYMid slice"/>
+       <circle cx="${cx}" cy="176" r="70" fill="none" stroke="#27272A" stroke-width="2"/>`
+    : `<circle cx="${cx}" cy="176" r="68" fill="#18181B" stroke="#27272A" stroke-width="2"/>
+       <text x="${cx}" y="194" fill="#D4AF37" font-family="Helvetica,Arial,sans-serif" font-size="46" font-weight="800" text-anchor="middle">${esc(initials)}</text>`;
 
   const body = `
-    <polygon points="0,0 240,0 120,260 0,260" fill="${tierTheme}" fill-opacity="0.04"/>
-    <polygon points="620,0 380,0 500,260 620,260" fill="${tierTheme}" fill-opacity="0.04"/>
-    <text x="${cx}" y="54" fill="${tierTheme}" font-family="Arial,sans-serif" font-size="18" font-weight="900" letter-spacing="4" text-anchor="middle">PRIME PITCH  •  PLAYER CARD</text>
-    <circle cx="${cx}" cy="195" r="120" fill="url(#spot)"/>
+    <text x="40" y="48" fill="#FAFAFA" font-family="Helvetica,Arial,sans-serif" font-size="16" font-weight="800" letter-spacing="3">PRIME PITCH</text>
+    <text x="${w - 40}" y="48" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="2" text-anchor="end">PLAYER PROFILE</text>
+    <line x1="40" y1="72" x2="${w - 40}" y2="72" stroke="#27272A" stroke-width="1.5"/>
+
     ${avatar}
-    <text x="${cx}" y="338" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="40" font-weight="900" text-anchor="middle">${esc(safeName)}</text>
-    <rect x="${cx - 105}" y="356" width="210" height="36" rx="18" fill="${tierTheme}" fill-opacity="0.18" stroke="${tierTheme}" stroke-width="2"/>
-    <text x="${cx}" y="380" fill="${tierTheme}" font-family="Arial,sans-serif" font-size="16" font-weight="900" letter-spacing="2" text-anchor="middle">${tier}</text>
 
-    <rect x="40" y="416" width="540" height="48" rx="14" fill="#131E33" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1.5"/>
-    <text x="175" y="446" fill="#E2E8F0" font-family="Arial,sans-serif" font-size="19" font-weight="800" text-anchor="middle">GROUP  <tspan fill="${tierTheme}">${gcRank}</tspan></text>
-    <line x1="${cx}" y1="428" x2="${cx}" y2="452" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="2"/>
-    <text x="445" y="446" fill="#E2E8F0" font-family="Arial,sans-serif" font-size="19" font-weight="800" text-anchor="middle">GLOBAL  <tspan fill="${tierTheme}">${glRank}</tspan></text>
+    <text x="${cx}" y="294" fill="#FAFAFA" font-family="Helvetica,Arial,sans-serif" font-size="38" font-weight="800" text-anchor="middle">${esc(safeName)}</text>
+    <text x="${cx}" y="324" fill="#D4AF37" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="800" letter-spacing="3.5" text-anchor="middle">${tier}</text>
 
-    ${tile(40, 488, "POINTS", row.points, tierTheme)}
-    ${tile(320, 488, "SOLVED", row.solved, "#FFFFFF")}
-    ${tile(40, 632, "FASTEST", fastest, "#00E676")}
-    ${tile(320, 632, "BEST STREAK", row.best_streak, "#FFB300")}
+    <line x1="40" y1="358" x2="${w - 40}" y2="358" stroke="#27272A" stroke-width="1.5"/>
+    <text x="180" y="394" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="2" text-anchor="middle">GROUP  <tspan fill="#FAFAFA" font-size="18">${gcRank}</tspan></text>
+    <line x1="${cx}" y1="374" x2="${cx}" y2="404" stroke="#27272A" stroke-width="1.5"/>
+    <text x="460" y="394" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="2" text-anchor="middle">GLOBAL  <tspan fill="#FAFAFA" font-size="18">${glRank}</tspan></text>
+    <line x1="40" y1="420" x2="${w - 40}" y2="420" stroke="#27272A" stroke-width="1.5"/>
 
-    <text x="44" y="794" fill="#94A3B8" font-family="Arial,sans-serif" font-size="16" font-weight="800">AVG SPEED: <tspan fill="#FFFFFF">${avg}</tspan></text>
-    <text x="576" y="794" fill="${tierTheme}" font-family="Arial,sans-serif" font-size="16" font-weight="800" text-anchor="end">${row.points} / ${nextCap} PTS</text>
-    <rect x="40" y="768" width="540" height="10" rx="5" fill="#131E33"/>
-    <rect x="40" y="768" width="${Math.max(16, Math.round(540 * pct))}" height="10" rx="5" fill="url(#track)"/>`;
+    <!-- Clean 2x2 Editorial Stat Grid -->
+    <text x="180" y="466" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2" text-anchor="middle">POINTS</text>
+    <text x="180" y="518" fill="#D4AF37" font-family="Helvetica,Arial,sans-serif" font-size="46" font-weight="800" text-anchor="middle">${row.points}</text>
 
-  return stadiumWrap(w, h, body, tierTheme);
+    <text x="460" y="466" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2" text-anchor="middle">SOLVED</text>
+    <text x="460" y="518" fill="#FAFAFA" font-family="Helvetica,Arial,sans-serif" font-size="46" font-weight="800" text-anchor="middle">${row.solved}</text>
+
+    <line x1="40" y1="548" x2="${w - 40}" y2="548" stroke="#18181B" stroke-width="1.5"/>
+    <line x1="${cx}" y1="436" x2="${cx}" y2="660" stroke="#18181B" stroke-width="1.5"/>
+
+    <text x="180" y="592" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2" text-anchor="middle">FASTEST</text>
+    <text x="180" y="644" fill="#FAFAFA" font-family="Helvetica,Arial,sans-serif" font-size="42" font-weight="800" text-anchor="middle">${fastest}</text>
+
+    <text x="460" y="592" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="13" font-weight="700" letter-spacing="2" text-anchor="middle">BEST STREAK</text>
+    <text x="460" y="644" fill="#FAFAFA" font-family="Helvetica,Arial,sans-serif" font-size="42" font-weight="800" text-anchor="middle">${row.best_streak}</text>
+
+    <line x1="40" y1="678" x2="${w - 40}" y2="678" stroke="#27272A" stroke-width="1.5"/>
+    <text x="40" y="712" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="700" letter-spacing="1.5">AVG SPEED  <tspan fill="#FAFAFA">${avg}</tspan></text>
+    <text x="${w - 40}" y="712" fill="#A1A1AA" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="700" text-anchor="end">${row.points} / ${nextCap} PTS</text>
+    <rect x="40" y="728" width="560" height="6" rx="3" fill="#18181B"/>
+    <rect x="40" y="728" width="${Math.max(8, Math.round(560 * pct))}" height="6" rx="3" fill="#D4AF37"/>`;
+
+  return editorialWrap(w, h, body);
 }
 
 export async function renderRankingsSvg(env, scope, metric, chatId) {
@@ -208,66 +189,52 @@ export async function renderRankingsSvg(env, scope, metric, chatId) {
 
   const { results } = await (scope === "global" ? env.DB.prepare(sql) : env.DB.prepare(sql).bind(chatId)).all();
   const list = results || [];
-  const label = metric === "fast" ? "FASTEST" : metric === "streak" ? "STREAKS" : "POINTS";
-  const title = `${scope === "global" ? "WORLDWIDE" : "GROUP"} LEADERBOARD`;
+  const metricLabel = metric === "fast" ? "FASTEST" : metric === "streak" ? "STREAKS" : "POINTS";
+  const title = scope === "global" ? "WORLDWIDE STANDINGS" : "GROUP STANDINGS";
 
   const fmtVal = (r) => metric === "fast"
     ? `${(r.fastest_ms / 1000).toFixed(1)}s`
     : metric === "streak" ? `${r.best_streak}x` : `${r.points}`;
 
-  const w = 720;
-  const rest = list.slice(3);
-  const h = list.length === 0 ? 280 : 355 + rest.length * 64 + 34;
+  const w = 700;
+  const rowH = 56;
+  const h = list.length === 0 ? 220 : 126 + list.length * rowH + 24;
 
-  let content = "";
-
+  let rowsSvg = "";
   if (!list.length) {
-    content = `<text x="360" y="185" fill="#94A3B8" font-family="Arial,sans-serif" font-size="22" font-weight="700" text-anchor="middle">No players yet! Type /journey to claim #1.</text>`;
+    rowsSvg = `<text x="350" y="160" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="18" font-weight="600" text-anchor="middle">No players yet. Type /journey to play.</text>`;
   } else {
-    // Top 3 Podium Cards: #2 Left, #1 Center Elevated, #3 Right
-    const podium = [
-      { idx: 1, x: 32,  y: 135, bw: 204, bh: 185, color: "#CBD5E1", rank: "#2" },
-      { idx: 0, x: 252, y: 105, bw: 216, bh: 215, color: "#FFD700", rank: "#1" },
-      { idx: 2, x: 484, y: 145, bw: 204, bh: 175, color: "#FB923C", rank: "#3" }
-    ];
+    rowsSvg += `
+      <text x="52" y="106" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">POS</text>
+      <text x="112" y="106" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">PLAYER</text>
+      <text x="510" y="106" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5" text-anchor="end">SOLVED</text>
+      <text x="660" y="106" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="12" font-weight="700" letter-spacing="1.5" text-anchor="end">${metricLabel}</text>
+      <line x1="36" y1="120" x2="${w - 36}" y2="120" stroke="#27272A" stroke-width="1.5"/>`;
 
-    podium.forEach((slot) => {
-      const r = list[slot.idx];
-      if (!r) return;
-      const cx = slot.x + slot.bw / 2;
-      const isFirst = slot.idx === 0;
-      content += `
-        <rect x="${slot.x}" y="${slot.y}" width="${slot.bw}" height="${slot.bh}" rx="20" fill="${isFirst ? "#17253D" : "#10192B"}" stroke="${slot.color}" stroke-opacity="${isFirst ? "0.85" : "0.4"}" stroke-width="${isFirst ? "2.5" : "1.8"}"/>
-        <rect x="${cx - 32}" y="${slot.y - 16}" width="64" height="32" rx="16" fill="${slot.color}"/>
-        <text x="${cx}" y="${slot.y + 6}" fill="#0A0F1A" font-family="Arial,sans-serif" font-size="18" font-weight="900" text-anchor="middle">${slot.rank}</text>
-        <text x="${cx}" y="${slot.y + (isFirst ? 68 : 60)}" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="${isFirst ? "23" : "20"}" font-weight="900" text-anchor="middle">${esc(cleanSvgName(r.name, 13))}</text>
-        <text x="${cx}" y="${slot.y + (isFirst ? 124 : 112)}" fill="${slot.color}" font-family="Arial,sans-serif" font-size="${isFirst ? "40" : "34"}" font-weight="900" text-anchor="middle">${fmtVal(r)}</text>
-        <text x="${cx}" y="${slot.y + (isFirst ? 150 : 138)}" fill="#94A3B8" font-family="Arial,sans-serif" font-size="14" font-weight="800" text-anchor="middle">${metric === "pts" ? "POINTS" : label}</text>
-        <rect x="${cx - 56}" y="${slot.y + slot.bh - 38}" width="112" height="26" rx="13" fill="#0A101C"/>
-        <text x="${cx}" y="${slot.y + slot.bh - 20}" fill="#CBD5E1" font-family="Arial,sans-serif" font-size="13" font-weight="700" text-anchor="middle">${r.solved} solved</text>`;
-    });
+    list.forEach((r, i) => {
+      const y = 122 + i * rowH;
+      const isTop3 = i < 3;
+      const rankColor = i === 0 ? "#D4AF37" : i === 1 ? "#E4E4E7" : i === 2 ? "#B45309" : "#71717A";
+      const valColor = i === 0 ? "#D4AF37" : "#FAFAFA";
 
-    // Ranks #4 - #10
-    rest.forEach((r, i) => {
-      const rank = i + 4;
-      const y = 345 + i * 64;
-      content += `
-        <rect x="32" y="${y}" width="656" height="54" rx="14" fill="#0F1829" stroke="#FFFFFF" stroke-opacity="0.07" stroke-width="1.5"/>
-        <rect x="32" y="${y + 12}" width="5" height="30" rx="2.5" fill="#00E5FF" fill-opacity="0.6"/>
-        <text x="68" y="${y + 34}" fill="#64748B" font-family="Arial,sans-serif" font-size="20" font-weight="900" text-anchor="middle">#${rank}</text>
-        <text x="110" y="${y + 34}" fill="#F8FAFC" font-family="Arial,sans-serif" font-size="21" font-weight="800">${esc(cleanSvgName(r.name, 18))}</text>
-        <text x="530" y="${y + 34}" fill="#94A3B8" font-family="Arial,sans-serif" font-size="16" font-weight="700" text-anchor="end">${r.solved} solved</text>
-        <text x="664" y="${y + 34}" fill="#00E676" font-family="Arial,sans-serif" font-size="22" font-weight="900" text-anchor="end">${fmtVal(r)}${metric === "pts" ? " PTS" : ""}</text>`;
+      if (i === 0) {
+        rowsSvg += `<rect x="36" y="${y + 4}" width="${w - 72}" height="${rowH - 8}" rx="8" fill="#141418"/>`;
+      }
+
+      rowsSvg += `
+        <text x="54" y="${y + 35}" fill="${rankColor}" font-family="Helvetica,Arial,sans-serif" font-size="${isTop3 ? "20" : "17"}" font-weight="800">${String(i + 1).padStart(2, "0")}</text>
+        <text x="112" y="${y + 35}" fill="${isTop3 ? "#FAFAFA" : "#D4D4D8"}" font-family="Helvetica,Arial,sans-serif" font-size="19" font-weight="${isTop3 ? "800" : "600"}">${esc(cleanSvgName(r.name, 20))}</text>
+        <text x="510" y="${y + 35}" fill="#71717A" font-family="Helvetica,Arial,sans-serif" font-size="16" font-weight="600" text-anchor="end">${r.solved}</text>
+        <text x="660" y="${y + 35}" fill="${valColor}" font-family="Helvetica,Arial,sans-serif" font-size="20" font-weight="800" text-anchor="end">${fmtVal(r)}</text>
+        ${i < list.length - 1 ? `<line x1="36" y1="${y + rowH}" x2="${w - 36}" y2="${y + rowH}" stroke="#18181B" stroke-width="1"/>` : ""}`;
     });
   }
 
   const body = `
-    <text x="36" y="52" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="24" font-weight="900" letter-spacing="2">${title}</text>
-    <rect x="${w - 154}" y="26" width="122" height="34" rx="17" fill="#00E5FF" fill-opacity="0.16" stroke="#00E5FF" stroke-width="1.5"/>
-    <text x="${w - 93}" y="49" fill="#00E5FF" font-family="Arial,sans-serif" font-size="15" font-weight="900" text-anchor="middle">${label}</text>
-    <line x1="32" y1="78" x2="${w - 32}" y2="78" stroke="#FFFFFF" stroke-opacity="0.1" stroke-width="1.5"/>
-    ${content}`;
+    <text x="36" y="50" fill="#FAFAFA" font-family="Helvetica,Arial,sans-serif" font-size="20" font-weight="800" letter-spacing="2.5">${title}</text>
+    <text x="${w - 36}" y="50" fill="#D4AF37" font-family="Helvetica,Arial,sans-serif" font-size="14" font-weight="800" letter-spacing="2" text-anchor="end">${metricLabel}</text>
+    <line x1="36" y1="74" x2="${w - 36}" y2="74" stroke="#27272A" stroke-width="1.5"/>
+    ${rowsSvg}`;
 
-  return stadiumWrap(w, h, body, "#00E5FF");
-        }
-      
+  return editorialWrap(w, h, body);
+}
