@@ -468,10 +468,14 @@ export async function handleMegaCommand(env, origin, msg, cmd, ctx) {
     state.lobbyMsgId = res?.result?.message_id || null;
     return saveAuction(env, chatId, state);
   }
-    if (cmd === "/next") {
+      if (cmd === "/next") {
     const state = await getAuction(env, chatId);
     if (!state || state.phase !== "LIVE") return tg(env, "sendMessage", { chat_id: chatId, text: "No live Blitz Auction running." });
-    if (state.lot) return tg(env, "sendMessage", { chat_id: chatId, text: "A player is already live! Tap Hammer Now or wait 7s." });
+    if (state.lot) {
+      const left = Math.ceil((HAMMER_MS - (Date.now() - state.lot.lastBidAt)) / 1000);
+      if (left > 0) return tg(env, "sendMessage", { chat_id: chatId, text: `⏳ Current lot active — wait ${left}s or tap Hammer Now.` });
+      return finalizeLot(env, origin, chatId, state.lot.lotId, ctx);
+    }
     return dropNextLot(env, origin, chatId, state, ctx);
   }
   if (cmd === "/mysquad") {
@@ -522,12 +526,17 @@ export async function handleMegaCallback(env, origin, cb, ctx) {
     await env.DB.prepare("DELETE FROM mega_auctions WHERE chat_id = ?").bind(chatId).run();
     return;
   }
-    if (data === "mg:next") {
+      if (data === "mg:next") {
     if (state.phase !== "LIVE") return toast("Auction not live!", true);
-    if (state.lot) return toast("Player already live!");
+    if (state.lot) {
+      const left = Math.ceil((HAMMER_MS - (Date.now() - state.lot.lastBidAt)) / 1000);
+      if (left > 0) return toast(`⏳ Wait ${left}s for current lot!`);
+      await toast("🔨 Force-hammering stuck lot...");
+      return finalizeLot(env, origin, chatId, state.lot.lotId, ctx);
+    }
     await toast("Dropping next player...");
     return dropNextLot(env, origin, chatId, state, ctx);
-    }
+  }
   if (data.startsWith("mg:join:")) {
     if (state.phase !== "LOBBY") return toast("Already started!", true);
     const code = data.split(":")[2];
