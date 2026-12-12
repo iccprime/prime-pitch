@@ -55,14 +55,14 @@ export function cardPngUrl(origin, path) {
   return `https://wsrv.nl/?url=${encodeURIComponent(origin + path)}&output=png&n=-1`;
 }
 
-export async function sendCardPhoto(env, chatId, pngUrl, caption, replyMarkup, fallbackText, replyToId = null) {
-  const payload = { chat_id: chatId, photo: pngUrl, caption, parse_mode: "HTML" };
+export async function sendCardPhoto(env, chatId, pngUrl, caption, replyMarkup, fallbackText, replyToId = null, protect = false) {
+  const payload = { chat_id: chatId, photo: pngUrl, caption, parse_mode: "HTML", protect_content: protect };
   if (replyMarkup) payload.reply_markup = replyMarkup;
   if (replyToId) payload.reply_to_message_id = replyToId;
   const res = await tg(env, "sendPhoto", payload);
   if (res && res.ok) return res;
 
-  const fb = { chat_id: chatId, text: fallbackText, parse_mode: "HTML" };
+  const fb = { chat_id: chatId, text: fallbackText, parse_mode: "HTML", protect_content: protect };
   if (replyMarkup) fb.reply_markup = replyMarkup;
   if (replyToId) fb.reply_to_message_id = replyToId;
   return tg(env, "sendMessage", fb);
