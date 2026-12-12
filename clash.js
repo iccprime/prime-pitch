@@ -411,17 +411,20 @@ export async function handleClashCallback(env, origin, cb) {
       verdict = `🤝 Tied Ball! (+${half} Runs each)`;
     }
 
-    await deleteOldMsg(env, chatId, msgId);
+        await deleteOldMsg(env, chatId, msgId);
     s.lastMsgId = null;
+
+    const winnersBlock = right.length
+      ? `\n\n<blockquote>${right.map((w, i) => `${i === 0 ? "⚡" : "✅"} <b>${esc(w.name)}</b>  +5 pts${i === 0 ? " (+2 MVP)" : ""}`).join("\n")}</blockquote>`
+      : `\n\n<i>Nobody got this ball right!</i>`;
 
     const resMsg =
       `${phase.emoji} <b>BALL ${s.ball}/${TOTAL_BALLS} RESULT</b>\n\n` +
       `✅ Answer: <b>${esc(q.reveal)}</b>\n` +
-      `${verdict}${fastLine}\n\n` +
+      `${verdict}${winnersBlock}\n\n` +
       `📊 <b>${esc(s.nameA)}</b>  ${s.scoreA}  —  ${s.scoreB}  <b>${esc(s.nameB)}</b>`;
 
-    const resSent = await tg(env, "sendMessage", { chat_id: chatId, text: resMsg, parse_mode: "HTML" });
-    s.lastMsgId = resSent?.result?.message_id || null;
+    await tg(env, "sendMessage", { chat_id: chatId, text: resMsg, parse_mode: "HTML" });
 
     if (s.ball < TOTAL_BALLS) {
       s.ball += 1;
