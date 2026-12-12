@@ -384,7 +384,7 @@ export async function handleClashCallback(env, origin, cb) {
         if (v.side === "A") cA++; else cB++;
         right.push({ id, ...v });
         s.mvp[id] = { name: v.name, pts: (s.mvp[id]?.pts || 0) + 1 };
-        await recordWin(env, chatId, id, v.name, 5, Math.max(500, v.ts - q.started), 1);
+        await recordWin(env, chatId, id, v.name, 5, Math.max(500, v.ts - q.started), 1, "clash");
       }
     }
     right.sort((a, b) => a.ts - b.ts);
@@ -437,14 +437,14 @@ export async function handleClashCallback(env, origin, cb) {
     const winPts = winSide === "TIE" ? 15 : 30;
 
     for (const [id, pName] of Object.entries(winTeam)) {
-      await recordWin(env, chatId, id, pName, winPts, 5000, 1);
+      await recordWin(env, chatId, id, pName, winPts, 5000, 1, "clash");
     }
 
     const mvpList = Object.entries(s.mvp).sort((a, b) => b[1].pts - a[1].pts);
     let mvpLine = "";
     if (mvpList.length) {
       const [mId, mObj] = mvpList[0];
-      await recordWin(env, chatId, mId, mObj.name, 20, 5000, 1);
+      await recordWin(env, chatId, mId, mObj.name, 20, 5000, 1, "clash");
       mvpLine = `\n🏅 <b>Match MVP:</b> ${esc(mObj.name)} (+20 bonus pts)`;
     }
 
