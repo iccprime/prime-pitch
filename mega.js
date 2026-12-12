@@ -372,4 +372,151 @@ async function sendAnalyticsPdf(env, chatId, state, endedBy) {
   fd.append("chat_id", chatId);
   fd.append("caption", `📊 <b>Blitz Auction Analytics PDF</b>\n🛑 Ended by <b>${esc(endedBy)}</b>. Type /mega to start a new Blitz room!`);
   fd.append("parse_mode", "HTML");
-  fd.append("document", new Blob([buildAnalyti
+    fd.append("document", new Blob([buildAnalyticsPdf(state, endedBy)], { type: "application/pdf" }), "Blitz_Auction_Analytics.pdf");
+  await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendDocument`, { method: "POST", body: fd });
+}
+
+export async function handleMegaCommand(env, origin, msg, cmd, ctx) {
+  const chatId = String(msg.chat.id), userId = String(msg.from.id), name = msg.from.first_name || "Manager";
+  if (cmd === "/mega") {
+    const existing = await getAuction(env, chatId);
+    if (existing && existing.phase !== "FINISHED") return tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `⚡ A Blitz Auction is active (<b>${existing.phase}</b>). Use /mysquad or /endmega.` });
+    const state = { phase: "LOBBY", hostId: userId, teams: {}, queue: [], cursor: 0, unsold: [], lot: null, tourney: null };
+    await saveAuction(env, chatId, state);
+    const cap = buildLobbyCaption(state);
+    const { res } = await safeSendCard(env, chatId, cardPngUrl(origin, "/img/mega/rules?v=2"), cap, lobbyKeyboard(state), cap);
+    state.lobbyMsgId = res?.result?.message_id || null;
+    return saveAuction(env, chatId, state);
+  }
+  if (cmd === "/mysquad") {
+    const state = await getAuction(env, chatId);
+    if (!state) return tg(env, "sendMessage", { chat_id: chatId, text: "No active Blitz Auction! Start one with /mega." });
+    const team = findUserTeam(state, userId);
+    if (!team) return tg(env, "sendMessage", { chat_id: chatId, text: "You haven't joined a franchise!" });
+    const url = cardPngUrl(origin, `/img/mega/squad?chat=${encodeURIComponent(chatId)}&team=${encodeURIComponent(team.code)}&t=${Date.now()}`);
+    const list = team.squad.map((s, i) => `${i + 1}. ${POOL_MAP[getId(s)]?.name || "?"} — <b>${fmtCr(getPrice(s))}</b>`).join("\n") || "No players yet.";
+    return safeSendCard(env, chatId, url, `📋 <b>${team.code} Blitz VII (${team.squad.length}/7)</b>\n<blockquote>${list}</blockquote>`);
+  }
+  if (cmd === "/endmega") {
+    const old = await getAuction(env, chatId);
+    if (!old) return tg(env, "sendMessage", { chat_id: chatId, text: "No active Blitz Auction to end." });
+    return tg(env, "sendMessage", {
+      chat_id: chatId, parse_mode: "HTML",
+      text: `⚠️ <b>End Blitz Auction?</b>\nConfirm to stop the auction, clean up old messages, and export the <b>Detailed Analytics PDF</b>.`,
+      reply_markup: { inline_keyboard: [[{ text: "✅ Yes, End & Send PDF", callback_data: "mg:endyes" }, { text: "❌ Cancel", callback_data: "mg:endno" }]] }
+    });
+  }
+  if (cmd === "/manager") {
+    const t = msg.reply_to_message?.from && !msg.reply_to_message.from.is_bot ? msg.reply_to_message.from : msg.from;
+    return safeSendCard(env, chatId, cardPngUrl(origin, `/img/mega/manager?chat=${encodeURIComponent(chatId)}&user=${t.id}&t=${Date.now()}`), `🏆 <b>${esc(t.first_name)}'s Manager Card</b>`);
+  }
+  if (cmd === "/megatable") {
+    return safeSendCard(env, chatId, cardPngUrl(origin, `/img/mega/table?scope=group&metric=trophies&chat=${encodeURIComponent(chatId)}&t=${Date.now()}`), `🏆 <b>BLITZ AUCTION LEADERBOARD</b>`);
+  }
+}
+
+export async function handleMegaCallback(env, origin, cb, ctx) {
+  const data = cb.data || "", chatId = String(cb.message.chat.id), userId = String(cb.from.id);
+  const name = cb.from.first_name || "Manager", username = cb.from.username ? `@${cb.from.username}` : "";
+  const toast = (text, alert = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: alert });
+  const state = await getAuction(env, chatId);
+  if (!state) return toast("No active auction!", true);
+
+  if (data === "mg:endno") { await toast("Cancelled!"); return delMsg(env, chatId, cb.message.message_id); }
+  if (data === "mg:endyes") {
+    await toast("Generating Analytics PDF...");
+    await delMsg(env, chatId, cb.message.message_id);
+    await delMsg(env, chatId, state.lobbyMsgId);
+    await delMsg(env, chatId, state.lot?.msgId);
+    await delMsg(env, chatId, state.lastResultMsgId);
+    await sendAnalyticsPdf(env, chatId, state, name);
+    await env.DB.prepare("DELETE FROM mega_auctions WHERE chat_id = ?").bind(chatId).run();
+    return;
+  }
+  if (data.startsWith("mg:join:")) {
+    if (state.phase !== "LOBBY") return toast("Already started!", true);
+    const code = data.split(":")[2];
+    if (state.teams[code]) return toast(`${code} is taken!`, true);
+    if (findUserTeam(state, userId)) return toast("Already joined a franchise!", true);
+    state.teams[code] = { code, userId, name, username, isAi: false, purse: PURSE_INIT, squad: [] };
+    await saveAuction(env, chatId, state);
+    await toast(`Joined ${code}!`);
+    const cap = buildLobbyCaption(state), isPhoto = Boolean(cb.message?.photo);
+    return tg(env, isPhoto ? "editMessageCaption" : "editMessageText", { chat_id: chatId, message_id: cb.message.message_id, parse_mode: "HTML", ...(isPhoto ? { caption: cap } : { text: cap }), reply_markup: lobbyKeyboard(state) });
+  }
+  if (data === "mg:cancel") {
+    if (userId !== state.hostId) return toast("Only host can cancel!", true);
+    await env.DB.prepare("DELETE FROM mega_auctions WHERE chat_id = ?").bind(chatId).run();
+    await toast("Lobby cancelled.");
+    return delMsg(env, chatId, cb.message.message_id);
+  }
+  if (data === "mg:start") {
+    if (state.phase !== "LOBBY") return toast("Already live!", true);
+    const humans = Object.keys(state.teams).length;
+    if (humans < 1) return toast("At least 1 manager must join!", true);
+    const aiToAdd = Math.min(4, Math.max(0, 10 - humans));
+    let added = 0;
+    for (const f of FRANCHISES) {
+      if (added >= aiToAdd) break;
+      if (!state.teams[f]) { state.teams[f] = { code: f, userId: `AI_${f}`, name: `${f} AI`, username: "", isAi: true, purse: PURSE_INIT, squad: [] }; added++; }
+    }
+    state.phase = "LIVE"; state.queue = buildBlitzQueue(); state.cursor = 0;
+    await delMsg(env, chatId, state.lobbyMsgId || cb.message.message_id);
+    state.lobbyMsgId = null;
+    await saveAuction(env, chatId, state);
+    await toast("Blitz Auction LIVE!");
+    return dropNextLot(env, origin, chatId, state, ctx);
+  }
+  if (data === "mg:purse") {
+    const team = findUserTeam(state, userId);
+    if (!team) return toast("Not a manager!", true);
+    const c = countRoles(team.squad);
+    return toast(`💼 ${team.code}\n💰 Purse: ${fmtCr(team.purse)} (Max safe: ${fmtCr(maxSafeBid(team.purse, team.squad.length))})\n👥 Squad: ${team.squad.length}/7 | OS: ${c.OS}/3\n📌 ${getCoachTip(team.squad)}`, true);
+  }
+  if (data.startsWith("mg:bid:")) {
+    const [, , lotId, incStr] = data.split(":"), inc = parseFloat(incStr), lot = state.lot;
+    if (!lot || lot.lotId !== lotId) return toast("🔨 Lot finished!");
+    const team = findUserTeam(state, userId);
+    if (!team) return toast("Join to bid!", true);
+    if (lot.passed.includes(team.code)) return toast("You passed!", true);
+    if (lot.bidder === team.code) return toast("You hold the highest bid!", true);
+    if (team.squad.length >= SQUAD_MAX) return toast("Your 7-player squad is full!", true);
+    if (inc === 0 && lot.bid > 0) return toast(`Already opened at ${fmtCr(lot.bid)}!`, true);
+    const p = POOL_MAP[lot.playerId], c = countRoles(team.squad);
+    if (p.os && c.OS >= OS_MAX) return toast("✈️ Overseas limit (3/3) reached!", true);
+    const nextBid = lot.bid === 0 ? p.base : Number((lot.bid + inc).toFixed(2));
+    const safe = maxSafeBid(team.purse, team.squad.length);
+    if (nextBid > safe) return toast(`💰 Exceeds max safe bid (${fmtCr(safe)})!`, true);
+    lot.bid = nextBid; lot.bidder = team.code; lot.bidderName = team.name; lot.bidSeq++; lot.lastBidAt = Date.now();
+    lot.history.push(`${TEAM_META[team.code]?.e || "🏏"} <b>${team.code}</b> — <b>${fmtCr(nextBid)}</b> <i>(${esc(team.name.slice(0, 12))})</i>`);
+    await saveAuction(env, chatId, state);
+    await toast(`Bid placed: ${fmtCr(nextBid)}!`);
+    await editLiveMsg(env, chatId, lot);
+    if (ctx) ctx.waitUntil(runLotTimer(env, origin, chatId, lotId, lot.bidSeq, ctx));
+    return;
+  }
+  if (data.startsWith("mg:pass:")) {
+    const lotId = data.split(":")[2], lot = state.lot;
+    if (!lot || lot.lotId !== lotId) return toast("🔨 Lot finished!");
+    const team = findUserTeam(state, userId);
+    if (!team || lot.bidder === team.code) return toast("Can't pass right now!", true);
+    if (!lot.passed.includes(team.code)) lot.passed.push(team.code);
+    await saveAuction(env, chatId, state);
+    return toast("Passed.");
+  }
+  if (data.startsWith("mg:hammer:")) {
+    const lotId = data.split(":")[2], lot = state.lot;
+    if (!lot || lot.lotId !== lotId) return toast("🔨 Already hammered!");
+    const left = Math.ceil((HAMMER_MS - (Date.now() - lot.lastBidAt)) / 1000);
+    if (left > 0) return toast(`⏳ Auto-hammer in ${left}s!`, true);
+    await toast("🔨 Hammered!");
+    return finalizeLot(env, origin, chatId, lotId, ctx);
+  }
+  if (data === "mg:nextmatch") {
+    await toast("Simulating T10 Playoff...");
+    return runNextPlayoffMatch(env, origin, chatId, state);
+  }
+}
+
+export async function getMegaStateForCard(env, chatId) { return getAuction(env, chatId); }
+                  
