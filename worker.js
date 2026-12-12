@@ -1,5 +1,6 @@
-import { PLAYERS, esc, randId, norm, tg, cardPngUrl, sendCardPhoto, recordWin } from "./data.js";
-import { renderJourneySvg, renderProfileSvg, renderRankingsSvg } from "./cards.js";
+import { PLAYERS, esc, randId, norm, tg, cardPngUrl, sendCardPhoto, recordWin, MODE_STATS_SQL } from "./data.js";
+import { renderJourneySvg } from "./cards.js";
+import { renderProfileCardSvg, renderRankingsCardSvg, buildRankingsCaption, rankingsKeyboard } from "./stats_ui.js";
 import { startHilo, handleHiloCallback, endHilo, renderHiloSvg, HILO_TABLE_SQL } from "./hilo.js";
 import { startClash, nextClashBall, handleClashCallback, endClash, renderClashSvg, CLASH_TABLE_SQL, CLASH_HIST_SQL } from "./clash.js";
 
@@ -47,44 +48,6 @@ function isPlayerMatch(rawText, player) {
 async function isChatAdmin(env, chatId, userId) {
   const res = await tg(env, "getChatMember", { chat_id: chatId, user_id: userId });
   return ["administrator", "creator"].includes(res?.result?.status);
-}
-
-function rankingsKeyboard(scope, metric) {
-  return {
-    inline_keyboard: [
-      [
-        { text: `${scope === "group" ? "✅ " : ""}🏟️ Group`, callback_data: `rk:group:${metric}` },
-        { text: `${scope === "global" ? "✅ " : ""}🌍 Worldwide`, callback_data: `rk:global:${metric}` }
-      ],
-      [
-        { text: `${metric === "pts" ? "• " : ""}🏆 Points`, callback_data: `rk:${scope}:pts` },
-        { text: `${metric === "fast" ? "• " : ""}⚡ Fastest`, callback_data: `rk:${scope}:fast` },
-        { text: `${metric === "streak" ? "• " : ""}🔥 Streaks`, callback_data: `rk:${scope}:streak` }
-      ]
-    ]
-  };
-}
-
-async function buildRankingsCaption(env, scope, metric, chatId) {
-  const orderCol = metric === "fast" ? "fastest_ms ASC" : metric === "streak" ? "best_streak DESC, points DESC" : "points DESC, solved DESC";
-  const whereFast = metric === "fast" ? "AND fastest_ms > 0" : "";
-  const sql = scope === "global"
-    ? `SELECT name, points, solved, fastest_ms, best_streak FROM global_stats WHERE 1=1 ${whereFast} ORDER BY ${orderCol} LIMIT 10`
-    : `SELECT name, points, solved, fastest_ms, best_streak FROM group_stats WHERE chat_id = ? ${whereFast} ORDER BY ${orderCol} LIMIT 10`;
-
-  const { results } = await (scope === "global" ? env.DB.prepare(sql) : env.DB.prepare(sql).bind(chatId)).all();
-  const title = `🏆 <b>PRIME PITCH • ${scope === "global" ? "WORLDWIDE" : "GROUP"} TABLE</b>`;
-  if (!results || !results.length) return `${title}\n<i>No players yet! Type /journey to claim #1.</i>`;
-
-  const medals = ["🥇", "🥈", "🥉"];
-  const lines = results.map((r, i) => {
-    const tag = medals[i] || `<b>${i + 1}.</b>`;
-    const val = metric === "fast"
-      ? `<b>${(r.fastest_ms / 1000).toFixed(1)}s</b>`
-      : metric === "streak" ? `🔥 <b>${r.best_streak}</b>` : `<b>${r.points} pts</b>`;
-    return `${tag} ${esc(r.name)} — ${val} (${r.solved} solved)`;
-  });
-  return `${title}\n<blockquote>${lines.join("\n")}</blockquote>`;
 }
 
 async function pickPlayer(env, chatId) {
@@ -159,7 +122,9 @@ async function handleSetup(env, origin) {
     )`),
     env.DB.prepare(HILO_TABLE_SQL),
     env.DB.prepare(CLASH_TABLE_SQL),
-    env.DB.prepare(CLASH_HIST_SQL)
+    env.DB.prepare(CLASH_HIST_SQL),
+    env.DB.prepare(CLASH_HIST_SQL),
+    env.DB.prepare(MODE_STATS_SQL)
   ]);
 
   const wh = await tg(env, "setWebhook", { url: `${origin}/webhook`, allowed_updates: ["message", "callback_query"] });
@@ -247,10 +212,10 @@ async function handleMessage(env, origin, msg) {
     return sendCardPhoto(env, chatId, png, `📊 <b>${esc(target.first_name)}'s Prime Pitch Card</b>`, null, `📊 Profile for ${esc(target.first_name)}`, msg.message_id);
   }
 
-  if (cmd === "/ptable") {
-    const png = cardPngUrl(origin, `/img/rankings?scope=group&metric=pts&chat=${encodeURIComponent(chatId)}&t=${Date.now()}`);
-    const caption = await buildRankingsCaption(env, "group", "pts", chatId);
-    return sendCardPhoto(env, chatId, png, caption, rankingsKeyboard("group", "pts"), caption, msg.message_id);
+    if (cmd === "/ptable") {
+    const png = cardPngUrl(origin, `/img/rankings?scope=group&mode=all&chat=${encodeURIComponent(chatId)}&t=${Date.now()}`);
+    const caption = await buildRankingsCaption(env, "group", "all", chatId);
+    return sendCardPhoto(env, chatId, png, caption, rankingsKeyboard("group", "all"), caption, msg.message_id);
   }
 
   if (cmd === "/endjourney") {
@@ -345,15 +310,15 @@ async function handleCallback(env, origin, cb) {
     });
   }
 
-  if (data.startsWith("rk:")) {
-    const [, scope, metric] = data.split(":");
+    if (data.startsWith("rk:")) {
+    const [, scope, mode] = data.split(":");
     await toast(`Loading ${scope} table...`);
-    const png = cardPngUrl(origin, `/img/rankings?scope=${scope}&metric=${metric}&chat=${encodeURIComponent(chatId)}&t=${Date.now()}`);
-    const caption = await buildRankingsCaption(env, scope, metric, chatId);
+    const png = cardPngUrl(origin, `/img/rankings?scope=${scope}&mode=${mode}&chat=${encodeURIComponent(chatId)}&t=${Date.now()}`);
+    const caption = await buildRankingsCaption(env, scope, mode, chatId);
     return tg(env, "editMessageMedia", {
       chat_id: chatId, message_id: msgId,
       media: { type: "photo", media: png, caption, parse_mode: "HTML" },
-      reply_markup: rankingsKeyboard(scope, metric)
+      reply_markup: rankingsKeyboard(scope, mode)
     });
   }
 }
@@ -383,12 +348,17 @@ export default {
       const svg = await renderClashSvg(env, url.searchParams.get("chat") || "");
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
               }
-      if (url.pathname === "/img/profile") {
-        const svg = await renderProfileSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
+         if (url.pathname === "/img/profile") {
+        const svg = await renderProfileCardSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
         return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
       }
       if (url.pathname === "/img/rankings") {
-        const svg = await renderRankingsSvg(env, url.searchParams.get("scope") || "group", url.searchParams.get("metric") || "pts", url.searchParams.get("chat") || "");
+        const svg = await renderRankingsCardSvg(
+          env,
+          url.searchParams.get("scope") || "group",
+          url.searchParams.get("mode") || "all",
+          url.searchParams.get("chat") || ""
+        );
         return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
       }
       if (url.pathname === "/webhook" && request.method === "POST") {
