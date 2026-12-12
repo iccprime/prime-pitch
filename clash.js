@@ -430,4 +430,42 @@ export async function handleClashCallback(env, origin, cb) {
 
     await env.DB.prepare("DELETE FROM clash_games WHERE chat_id = ? AND match_id = ?").bind(chatId, matchId).run();
     const winSide = s.scoreA > s.scoreB ? "A" : s.scoreB > s.scoreA ? "B" : "TIE";
-    const
+        const winTeam = winSide === "A" ? s.teamA : winSide === "B" ? s.teamB : { ...s.teamA, ...s.teamB };
+    const winPts = winSide === "TIE" ? 15 : 30;
+
+    for (const [id, pName] of Object.entries(winTeam)) {
+      await recordWin(env, chatId, id, pName, winPts, 5000, 1);
+    }
+
+    const mvpList = Object.entries(s.mvp).sort((a, b) => b[1].pts - a[1].pts);
+    let mvpLine = "";
+    if (mvpList.length) {
+      const [mId, mObj] = mvpList[0];
+      await recordWin(env, chatId, mId, mObj.name, 20, 5000, 1);
+      mvpLine = `\n🏅 <b>Match MVP:</b> ${esc(mObj.name)} (+20 bonus pts)`;
+    }
+
+    const headline = winSide === "TIE"
+      ? `🤝 <b>SUPER OVER TIE!</b> (+15 pts each)`
+      : `🏆 <b>${esc(winSide === "A" ? s.nameA : s.nameB)} WIN THE CLASH!</b> (+30 pts each)`;
+
+    return tg(env, "sendMessage", {
+      chat_id: chatId, parse_mode: "HTML",
+      text:
+        `🏁 <b>FULL-TIME SCORECARD</b>\n\n` +
+        `${headline}\n\n` +
+        `<blockquote><b>${esc(s.nameA)}</b>  ${s.scoreA}  —  ${s.scoreB}  <b>${esc(s.nameB)}</b></blockquote>` +
+        `${mvpLine}\n\nType /clash to start a rematch!`
+    });
+  }
+}
+
+export async function endClash(env, chatId, name) {
+  const row = await env.DB.prepare("SELECT * FROM clash_games WHERE chat_id = ?").bind(chatId).first();
+  if (!row) return tg(env, "sendMessage", { chat_id: chatId, text: "No active /clash match right now!" });
+  const s = JSON.parse(row.state_json);
+  await deleteOldMsg(env, chatId, s.lastMsgId);
+  await env.DB.prepare("DELETE FROM clash_games WHERE chat_id = ? AND match_id = ?").bind(chatId, row.match_id).run();
+  return tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `🛑 <b>Team Clash closed by ${esc(name)}.</b>` });
+}
+
