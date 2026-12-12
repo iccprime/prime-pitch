@@ -122,7 +122,7 @@ async function startJourney(env, origin, chatId, replyToId = null) {
     return await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ?").bind(chatId).first();
   }
 
-  const png = cardPngUrl(origin, `/img/journey?idx=${idx}&v=${roundId}`);
+  const png = cardPngUrl(origin, `/img/journey?idx=${idx}&v=5`);
   const kb = { inline_keyboard: [[
     { text: "💡 Hint (15s)", callback_data: `jh:${roundId}` },
     { text: "🏳️ Reveal (45s)", callback_data: `jr:${roundId}` }
