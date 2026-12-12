@@ -227,22 +227,24 @@ async function finalizeLot(env, origin, chatId, lotId, ctx) {
   if (lot.msgId) await delMsg(env, chatId, lot.msgId);
   if (state.lastResultMsgId) await delMsg(env, chatId, state.lastResultMsgId);
 
+  const nextKb = { inline_keyboard: [[{ text: "▶️ Next Player (If Paused)", callback_data: "mg:next" }]] };
+
   if (lot.bidder) {
     const team = state.teams[lot.bidder];
     team.squad.push({ id: p.id, price: lot.bid });
     team.purse = Number((team.purse - lot.bid).toFixed(2));
     const soldUrl = cardPngUrl(origin, `/img/mega/sold?team=${encodeURIComponent(team.code)}&name=${encodeURIComponent(p.name)}&price=${lot.bid}&mgr=${encodeURIComponent(team.name)}`);
     const msg = `🔨 <b>SOLD!</b> <b>${esc(p.name)}</b> → ${TEAM_META[team.code]?.e || ""} <b>${team.code}</b> for <b>${fmtCr(lot.bid)}</b>\n💼 Purse: ${fmtCr(team.purse)}  |  👥 Squad: ${team.squad.length}/${SQUAD_MAX}`;
-    const { res } = await safeSendCard(env, chatId, soldUrl, msg, null, msg);
+    const { res } = await safeSendCard(env, chatId, soldUrl, msg, nextKb, msg);
     state.lastResultMsgId = res?.result?.message_id || null;
   } else {
     state.unsold.push(p.id);
-    const res = await tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `🚫 <b>UNSOLD:</b> <b>${esc(p.name)}</b> (Base ${fmtCr(p.base)})` });
+    const res = await tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `🚫 <b>UNSOLD:</b> <b>${esc(p.name)}</b> (Base ${fmtCr(p.base)})`, reply_markup: nextKb });
     state.lastResultMsgId = res?.result?.message_id || null;
   }
   await saveAuction(env, chatId, state);
 
-  await sleep(1400);
+  await sleep(1200);
   const fresh = await getAuction(env, chatId);
   if (fresh && fresh.phase === "LIVE" && !fresh.lot) await dropNextLot(env, origin, chatId, fresh, ctx);
 }
