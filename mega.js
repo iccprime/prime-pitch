@@ -468,14 +468,23 @@ export async function handleMegaCommand(env, origin, msg, cmd, ctx) {
     state.lobbyMsgId = res?.result?.message_id || null;
     return saveAuction(env, chatId, state);
   }
+    if (cmd === "/next") {
+    const state = await getAuction(env, chatId);
+    if (!state || state.phase !== "LIVE") return tg(env, "sendMessage", { chat_id: chatId, text: "No live Blitz Auction running." });
+    if (state.lot) return tg(env, "sendMessage", { chat_id: chatId, text: "A player is already live! Tap Hammer Now or wait 7s." });
+    return dropNextLot(env, origin, chatId, state, ctx);
+  }
   if (cmd === "/mysquad") {
     const state = await getAuction(env, chatId);
     if (!state) return tg(env, "sendMessage", { chat_id: chatId, text: "No active Blitz Auction! Start one with /mega." });
     const team = findUserTeam(state, userId);
     if (!team) return tg(env, "sendMessage", { chat_id: chatId, text: "You haven't joined a franchise!" });
     const url = cardPngUrl(origin, `/img/mega/squad?chat=${encodeURIComponent(chatId)}&team=${encodeURIComponent(team.code)}&t=${Date.now()}`);
-    const list = team.squad.map((s, i) => `${i + 1}. ${POOL_MAP[getId(s)]?.name || "?"} — <b>${fmtCr(getPrice(s))}</b>`).join("\n") || "No players yet.";
-    return safeSendCard(env, chatId, url, `📋 <b>${team.code} Blitz VII (${team.squad.length}/7)</b>\n<blockquote>${list}</blockquote>`);
+    const an = analyzeSquad(team.squad, team.purse);
+    const prosTxt = an.pros.length ? an.pros.map((x) => `✅ ${x}`).join("\n") : "• Still building core.";
+    const consTxt = an.cons.length ? an.cons.map((x) => `⚠️ ${x}`).join("\n") : "• Zero major flaws!";
+    const cap = `📋 <b>${team.code} BLITZ VII (${team.squad.length}/7) • Grade: ${an.grade}</b>\n${DIV}\n🧠 <b>AI EXPERT COACH ANALYSIS</b>\n<blockquote><b>PROS:</b>\n${prosTxt}\n\n<b>CONS:</b>\n${consTxt}</blockquote>`;
+    return safeSendCard(env, chatId, url, cap);
   }
   if (cmd === "/endmega") {
     const old = await getAuction(env, chatId);
@@ -513,6 +522,12 @@ export async function handleMegaCallback(env, origin, cb, ctx) {
     await env.DB.prepare("DELETE FROM mega_auctions WHERE chat_id = ?").bind(chatId).run();
     return;
   }
+    if (data === "mg:next") {
+    if (state.phase !== "LIVE") return toast("Auction not live!", true);
+    if (state.lot) return toast("Player already live!");
+    await toast("Dropping next player...");
+    return dropNextLot(env, origin, chatId, state, ctx);
+    }
   if (data.startsWith("mg:join:")) {
     if (state.phase !== "LOBBY") return toast("Already started!", true);
     const code = data.split(":")[2];
