@@ -361,7 +361,7 @@ export default {
         const p2 = parseInt(url.searchParams.get("p2") || "1", 10);
         const cat = url.searchParams.get("cat") || "ipl_r";
         const r = url.searchParams.get("r") || "RARE";
-        return new Response(renderHiloSvg(p1, p2, cat, r), {
+        return new Response(await renderHiloSvg(p1, p2, cat, r), {
           headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" }
         });
       }
