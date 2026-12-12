@@ -389,7 +389,7 @@ export default {
         const code = q.get("team") || "MI";
         const t = state?.teams?.[code] || { name: "Manager", purse: 120, squad: [] };
         const c = countRoles(t.squad);
-        const svg = await renderMegaSquadSvg(code, t.name, t.purse, c, t.squad.length, c.OS, getCoachTip(t.squad));
+        const svg = await renderMegaSquadSvg(code, t.name, t.purse, c, t.squad.length, c.OS, getCoachTip(t.squad), t.squad);
         return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
       }
       if (url.pathname === "/img/mega/match") {
