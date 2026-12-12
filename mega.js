@@ -357,42 +357,88 @@ function buildAnalyticsPdf(state, endedBy) {
   const totalSpend = allBuys.reduce((a, b) => a + b.price, 0);
   const topBuy = [...allBuys].sort((a, b) => b.price - a.price)[0];
 
-  const lines = [
-    { b: true, s: 16, t: "PRIME PITCH - BLITZ AUCTION ANALYTICS REPORT" },
-    { b: false, s: 10, t: `Ended by: ${endedBy} | Phase: ${state.phase} | Date: ${new Date().toUTCString()}` },
-    { b: false, s: 10, t: `Total Sold: ${allBuys.length} | Unsold: ${(state.unsold || []).length} | League Spend: ${fmtCr(totalSpend)}` },
-    { b: true, s: 10, t: topBuy ? `Most Expensive Buy: ${topBuy.p.name} (${topBuy.team}) - ${fmtCr(topBuy.price)}` : "Most Expensive Buy: N/A" },
-    { b: false, s: 10, t: "--------------------------------------------------------------------------------" }
-  ];
+  const pageStreams = [];
+  let cmds = [];
+  let y = 760;
+
+  const startPage = (isFirst = false) => {
+    cmds = [
+      // Deep Navy Background (#0E1726) + Cyan Top Bar (#00E5FF)
+      "0.055 0.09 0.149 rg 0 0 595 842 re f",
+      "0 0.898 1 rg 0 834 595 8 re f",
+      "0 0.902 0.463 rg 0 830 595 4 re f"
+    ];
+    if (isFirst) {
+      cmds.push(
+        "0.07 0.125 0.21 rg 30 725 535 90 re f",
+        "BT /F2 18 Tf 0 0.898 1 rg 46 788 Td (PRIME PITCH  |  BLITZ AUCTION ANALYTICS) Tj ET",
+        `BT /F1 9 Tf 0.7 0.78 0.88 rg 46 768 Td (${clean(`Ended by: ${endedBy}  |  Phase: ${state.phase}  |  ${new Date().toUTCString()}`)}) Tj ET`,
+        `BT /F2 10 Tf 0 0.902 0.463 rg 46 744 Td (${clean(`Sold: ${allBuys.length}  |  Unsold: ${(state.unsold || []).length}  |  Total Spend: ${fmtCr(totalSpend)}  |  Top Buy: ${topBuy ? `${topBuy.p.name} (${topBuy.team} - ${fmtCr(topBuy.price)})` : "N/A"}`)}) Tj ET`
+      );
+      y = 700;
+    } else {
+      cmds.push("BT /F2 12 Tf 0 0.898 1 rg 36 806 Td (PRIME PITCH  |  FRANCHISE ANALYTICS (CONT.)) Tj ET");
+      y = 780;
+    }
+  };
+
+  startPage(true);
 
   for (const t of teams) {
+    const neededH = 125 + Math.max(1, t.squad.length) * 14;
+    if (y - neededH < 40) { pageStreams.push(cmds.join("\n")); startPage(false); }
+
     const c = countRoles(t.squad);
     const spent = Number((PURSE_INIT - t.purse).toFixed(2));
-    const avg = t.squad.length ? (spent / t.squad.length).toFixed(2) : "0.00";
-    lines.push({ b: true, s: 11, t: `${t.code} (${t.name}) | Spent: ${fmtCr(spent)} | Left: ${fmtCr(t.purse)} | Avg: Rs.${avg} Cr | ${t.squad.length}/7 (OS:${c.OS}/3)` });
-    lines.push({ b: false, s: 9, t: `   Roles -> WK:${c.WK}  BAT:${c.BAT}  AR:${c.AR}  FAST:${c.FAST}  SPIN:${c.SPIN}` });
-    if (!t.squad.length) lines.push({ b: false, s: 9, t: "   (No players bought)" });
-    else t.squad.forEach((s, i) => {
-      const p = POOL_MAP[getId(s)];
-      lines.push({ b: false, s: 9, t: `   ${i + 1}. ${p?.name || "?"} (${p?.role || "?"}${p?.os ? " - OS" : ""})  --  Sold: ${fmtCr(getPrice(s))}` });
-    });
-    lines.push({ b: false, s: 6, t: "" });
+    const pct = Math.min(1, spent / PURSE_INIT);
+    const an = analyzeSquad(t.squad, t.purse);
+
+    // Team Card Box
+    cmds.push(`0.075 0.133 0.224 rg 30 ${y - neededH + 14} 535 ${neededH - 8} re f`);
+    cmds.push(`0 0.898 1 RG 1 w 30 ${y - neededH + 14} 535 ${neededH - 8} re S`);
+
+    // Header + Grade Badge
+    cmds.push(`BT /F2 12 Tf 1 1 1 rg 44 ${y - 12} Td (${clean(`${t.code} - ${t.name}`)}) Tj ET`);
+    cmds.push(`0 0.902 0.463 rg 480 ${y - 18} 72 18 re f`);
+    cmds.push(`BT /F2 9 Tf 0.05 0.09 0.15 rg 494 ${y - 12} Td (${an.grade}) Tj ET`);
+
+    // Spend Progress Bar
+    cmds.push(`0.14 0.21 0.33 rg 44 ${y - 34} 260 8 re f`);
+    cmds.push(`0 0.898 1 rg 44 ${y - 34} ${Math.round(260 * pct)} 8 re f`);
+    cmds.push(`BT /F1 9 Tf 0.78 0.85 0.94 rg 314 ${y - 33} Td (${clean(`Spent: ${fmtCr(spent)} / Rs.60 Cr | Left: ${fmtCr(t.purse)} | ${t.squad.length}/7 (OS:${c.OS}/3)`)}) Tj ET`);
+
+    // Pros & Cons
+    cmds.push(`BT /F2 8 Tf 0 0.902 0.463 rg 44 ${y - 50} Td (${clean(`PROS: ${an.pros[0] || "Building core"}`)}) Tj ET`);
+    cmds.push(`BT /F2 8 Tf 1 0.42 0.42 rg 44 ${y - 63} Td (${clean(`CONS: ${an.cons[0] || "No major weaknesses!"}`)}) Tj ET`);
+    cmds.push(`BT /F1 8 Tf 0.65 0.74 0.85 rg 44 ${y - 77} Td (${clean(`ROLES: WK ${c.WK}  |  BAT ${c.BAT}  |  AR ${c.AR}  |  FAST ${c.FAST}  |  SPIN ${c.SPIN}`)}) Tj ET`);
+
+    let py = y - 94;
+    if (!t.squad.length) {
+      cmds.push(`BT /F1 9 Tf 0.6 0.68 0.78 rg 52 ${py} Td ((No players bought)) Tj ET`);
+    } else {
+      t.squad.forEach((s, i) => {
+        const p = POOL_MAP[getId(s)];
+        cmds.push(`BT /F1 9 Tf 0.94 0.96 1 rg 52 ${py} Td (${clean(`${i + 1}. ${p?.name || "?"} (${p?.role || "?"}${p?.os ? " - OS" : ""})`)}) Tj ET`);
+        cmds.push(`BT /F2 9 Tf 0 0.902 0.463 rg 465 ${py} Td (${clean(fmtCr(getPrice(s)))}) Tj ET`);
+        py -= 14;
+      });
+    }
+    y -= neededH + 10;
   }
 
-  const pages = [];
-  for (let i = 0; i < lines.length; i += 46) pages.push(lines.slice(i, i + 46));
+  pageStreams.push(cmds.join("\n"));
+
   const objs = [
     "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
-    `2 0 obj\n<< /Type /Pages /Kids [${pages.map((_, i) => `${5 + i * 2} 0 R`).join(" ")}] /Count ${pages.length} >>\nendobj\n`,
+    `2 0 obj\n<< /Type /Pages /Kids [${pageStreams.map((_, i) => `${5 + i * 2} 0 R`).join(" ")}] /Count ${pageStreams.length} >>\nendobj\n`,
     "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
     "4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n"
   ];
-  pages.forEach((pg, i) => {
-    let y = 795;
-    const stream = pg.map((ln) => { const c = `BT /${ln.b ? "F2" : "F1"} ${ln.s} Tf 42 ${y} Td (${clean(ln.t)}) Tj ET`; y -= ln.s + 5; return c; }).join("\n");
+  pageStreams.forEach((stream, i) => {
     objs.push(`${5 + i * 2} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>\nendobj\n`);
     objs.push(`${6 + i * 2} 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`);
   });
+
   let pdf = "%PDF-1.4\n";
   const off = [0];
   for (const o of objs) { off.push(pdf.length); pdf += o; }
