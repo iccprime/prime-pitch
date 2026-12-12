@@ -1,4 +1,5 @@
 import { esc, randId, tg, cardPngUrl, sendCardPhoto, recordWin } from "./data.js";
+import { HILO_PLAYERS_2 } from "./hilo2.js";
 
 const REVEAL_MS = 15000;
 
@@ -135,6 +136,7 @@ const HILO_PLAYERS = [
   { n: "Tim Southee", c: "NZ", s: { odi_w: 221, test_w: 391, t20i_w: 164 } },
   { n: "Shakib Al Hasan", c: "BAN", s: { ipl_w: 63, odi_r: 7570, odi_w: 317, odi_100: 9, test_r: 4609, test_w: 246, t20i_r: 2551, t20i_w: 149 } }
 ];
+HILO_PLAYERS.push(...HILO_PLAYERS_2);
 
 function getPts(rarity) {
   if (rarity === "EPIC") return { fast: 40, base: 25, color: "#FF4D6D" };
