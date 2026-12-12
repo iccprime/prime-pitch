@@ -229,6 +229,15 @@ async function handleMessage(env, origin, msg) {
 
   if (cmd === "/endhilo") {
     return endHilo(env, chatId, name);
+      }
+    if (cmd === "/clash") {
+    const active = await startClash(env, chatId, userId, name, msg.message_id);
+    if (active) return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: msg.message_id, text: "⏳ A Team Clash is already live! Use /endclash to close it." });
+    return;
+  }
+
+  if (cmd === "/endclash") {
+    return endClash(env, chatId, name);
   }
 
   if (cmd === "/pcard") {
@@ -292,7 +301,8 @@ async function handleMessage(env, origin, msg) {
 async function handleCallback(env, origin, cb) {
   const data = cb.data || "";
   if (data.startsWith("hl:")) return handleHiloCallback(env, origin, cb);
-
+  if (data.startsWith("cl:")) return handleClashCallback(env, cb);
+  
   const chatId = String(cb.message.chat.id);
   const msgId = cb.message.message_id;
   const toast = (text, alert = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: alert });
