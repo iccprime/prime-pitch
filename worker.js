@@ -1,15 +1,8 @@
 import { PLAYERS, esc, randId, norm, tg, cardPngUrl, sendCardPhoto, recordWin } from "./data.js";
 import { renderJourneySvg, renderProfileSvg, renderRankingsSvg } from "./cards.js";
-import { handleMegaCommand, handleMegaCallback, getMegaStateForCard, countRoles, getCoachTip } from "./mega.js";
-import { POOL_MAP } from "./mega_sim.js";
-import {
-  renderMegaRulesSvg, renderMegaPlayerSvg, renderMegaSoldSvg, renderMegaSquadSvg,
-  renderMegaMatchSvg, renderMegaChampSvg, renderMegaManagerSvg, renderMegaTableSvg
-} from "./mega_cards.js";
 
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
-const MEGA_CMDS = new Set(["/mega", "/mysquad", "/allsq", "/playoffs", "/manager", "/megatable", "/endmega", "/next"]);
 
 function editDist(a, b) {
   const m = a.length, n = b.length;
@@ -30,9 +23,11 @@ function isPlayerMatch(rawText, player) {
 
   const fullName = norm(player.name);
   const candidates = new Set([fullName, ...player.aliases.map(norm)]);
+
   for (const part of fullName.split(" ")) {
     if (part.length >= 4) candidates.add(part);
   }
+
   if (candidates.has(guess)) return true;
 
   if (guess.length < 5) return false;
@@ -159,18 +154,6 @@ async function handleSetup(env, origin) {
     )`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS journey_history (
       chat_id TEXT PRIMARY KEY, recent_json TEXT DEFAULT '[]', last_winner_id TEXT, streak INTEGER DEFAULT 0
-    )`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS mega_auctions (
-      chat_id TEXT PRIMARY KEY, state_json TEXT, updated_at INTEGER
-    )`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS mega_group_stats (
-      chat_id TEXT, user_id TEXT, name TEXT, trophies INTEGER DEFAULT 0, wins INTEGER DEFAULT 0,
-      matches INTEGER DEFAULT 0, finals INTEGER DEFAULT 0, updated_at INTEGER,
-      PRIMARY KEY (chat_id, user_id)
-    )`),
-    env.DB.prepare(`CREATE TABLE IF NOT EXISTS mega_global_stats (
-      user_id TEXT PRIMARY KEY, name TEXT, trophies INTEGER DEFAULT 0, wins INTEGER DEFAULT 0,
-      matches INTEGER DEFAULT 0, finals INTEGER DEFAULT 0, updated_at INTEGER
     )`)
   ]);
 
@@ -178,25 +161,19 @@ async function handleSetup(env, origin) {
   await tg(env, "setMyCommands", {
     commands: [
       { command: "journey", description: "Play IPL Journey visual quiz" },
-      { command: "pcard", description: "Your IPL Journey stat card" },
-      { command: "ptable", description: "IPL Journey leaderboard" },
-      { command: "mega", description: "Start All-Time IPL Mega Auction" },
-      { command: "mysquad", description: "View your Mega Auction squad" },
-      { command: "allsq", description: "All teams purse & squad summary" },
-      { command: "playoffs", description: "Launch Dynamic XI Playoffs" },
-      { command: "manager", description: "Your Auction Manager card" },
-      { command: "megatable", description: "Mega Auction leaderboard" },
-      { command: "pitch", description: "All commands & rules" }
+      { command: "pcard", description: "View your esports stat card" },
+      { command: "ptable", description: "Group & Worldwide leaderboard" },
+      { command: "endjourney", description: "Admin: end current round" },
+      { command: "pitch", description: "Commands & scoring guide" }
     ]
   });
 
-  return new Response(
-    `✅ PRIME PITCH V3 (Journey + Mega Auction) is LIVE!\n\nJourney Players: ${PLAYERS.length}\nMega Pool: ${Object.keys(POOL_MAP).length}\nWebhook: ${JSON.stringify(wh)}`,
-    { headers: { "Content-Type": "text/plain; charset=utf-8" } }
-  );
+  return new Response(`✅ PRIME PITCH (IPL Journey Only) is LIVE!\n\nPlayers loaded: ${PLAYERS.length}\nWebhook: ${JSON.stringify(wh)}`, {
+    headers: { "Content-Type": "text/plain; charset=utf-8" }
+  });
 }
 
-async function handleMessage(env, origin, msg, ctx) {
+async function handleMessage(env, origin, msg) {
   if (!msg.text || !msg.from || msg.from.is_bot) return;
   const chatId = String(msg.chat.id);
   const userId = String(msg.from.id);
@@ -204,22 +181,17 @@ async function handleMessage(env, origin, msg, ctx) {
   const text = msg.text.trim();
   const cmd = text.split(/\s+/)[0].toLowerCase().split("@")[0];
 
-  if (MEGA_CMDS.has(cmd)) {
-    return handleMegaCommand(env, origin, msg, cmd, ctx);
-  }
-
   if (cmd === "/start" || cmd === "/pitch") {
     return tg(env, "sendMessage", {
       chat_id: chatId, parse_mode: "HTML",
       text:
         `🏏 <b>PRIME PITCH ARENA</b>\n━━━━━━━━━━━━━━━━\n` +
-        `<b>⚡ MODE 1: IPL JOURNEY</b>\n` +
-        `• /journey — Guess cricketer by IPL teams\n` +
-        `• /pcard • /ptable • /endjourney\n\n` +
-        `<b>🔨 MODE 2: ALL-TIME MEGA AUCTION</b>\n` +
-        `• /mega — Open ₹120 Cr Auction Lobby\n` +
-        `• /mysquad • /allsq • /playoffs\n` +
-        `• /manager • /megatable • /endmega`
+        `• /journey — Guess the cricketer by IPL Journey\n` +
+        `• /pcard — Your esports stat card (or reply to scout)\n` +
+        `• /ptable — Group & Worldwide Leaderboard\n` +
+        `• /endjourney — Force-end active round (Admins)\n\n` +
+        `⚡ <b>Speed Points:</b> &lt;10s: <b>+50</b> | &lt;20s: <b>+30</b> | &lt;30s: <b>+20</b> | 30s+: <b>+10</b>\n` +
+        `🔥 <b>Hot Streak:</b> +10 bonus pts per consecutive win!`
     });
   }
 
@@ -292,12 +264,8 @@ async function handleMessage(env, origin, msg, ctx) {
   }
 }
 
-async function handleCallback(env, origin, cb, ctx) {
+async function handleCallback(env, origin, cb) {
   const data = cb.data || "";
-  if (data.startsWith("mg:") || data.startsWith("mt:")) {
-    return handleMegaCallback(env, origin, cb, ctx);
-  }
-
   const chatId = String(cb.message.chat.id);
   const msgId = cb.message.message_id;
   const toast = (text, alert = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: alert });
@@ -355,74 +323,27 @@ async function handleCallback(env, origin, cb, ctx) {
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     try {
       const url = new URL(request.url);
-      const q = url.searchParams;
       if (url.pathname === "/setup") return await handleSetup(env, url.origin);
-
-      // Journey Image Routes
       if (url.pathname === "/img/journey") {
-        return new Response(await renderJourneySvg(parseInt(q.get("idx") || "0", 10)), { headers: { "Content-Type": "image/svg+xml" } });
+        const idx = parseInt(url.searchParams.get("idx") || "0", 10);
+        const svg = await renderJourneySvg(idx);
+        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
       }
       if (url.pathname === "/img/profile") {
-        return new Response(await renderProfileSvg(env, q.get("chat") || "", q.get("user") || ""), { headers: { "Content-Type": "image/svg+xml" } });
+        const svg = await renderProfileSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
+        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
       }
       if (url.pathname === "/img/rankings") {
-        return new Response(await renderRankingsSvg(env, q.get("scope") || "group", q.get("metric") || "pts", q.get("chat") || ""), { headers: { "Content-Type": "image/svg+xml" } });
-      }
-
-      // Mega Auction Image Routes (Theme 3 Broadcast Crimson)
-      if (url.pathname === "/img/mega/rules") {
-        return new Response(renderMegaRulesSvg(), { headers: { "Content-Type": "image/svg+xml" } });
-      }
-            if (url.pathname === "/img/mega/player") {
-        const p = POOL_MAP[parseInt(q.get("id") || "1", 10)] || Object.values(POOL_MAP)[0];
-        return new Response(await renderMegaPlayerSvg(p, q.get("lot") || "1", q.get("tot") || "260"), { headers: { "Content-Type": "image/svg+xml" } });
-      }
-      if (url.pathname === "/img/mega/sold") {
-        const svg = await renderMegaSoldSvg(q.get("team") || "MI", q.get("name") || "Player", q.get("price") || "2", q.get("mgr") || "Manager");
+        const svg = await renderRankingsSvg(env, url.searchParams.get("scope") || "group", url.searchParams.get("metric") || "pts", url.searchParams.get("chat") || "");
         return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
       }
-      if (url.pathname === "/img/mega/squad") {
-        const state = await getMegaStateForCard(env, q.get("chat") || "");
-        const code = q.get("team") || "MI";
-        const t = state?.teams?.[code] || { name: "Manager", purse: 120, squad: [] };
-        const c = countRoles(t.squad);
-        const svg = await renderMegaSquadSvg(code, t.name, t.purse, c, t.squad.length, c.OS, getCoachTip(t.squad), t.squad);
-        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
-      }
-      if (url.pathname === "/img/mega/match") {
-        const state = await getMegaStateForCard(env, q.get("chat") || "");
-        const m = state?.lastMatch || { stage: "MATCH", pitch: "🏏 BATTING PARADISE", t1: "MI", t2: "CSK", s1: "180/5", s2: "175/7", winner: "MI", margin: "5 RUNS", motm: "Player", motmStat: "75 (44)", topBat: "Player 75(44)", topBowl: "Bowler 3/22" };
-        return new Response(await renderMegaMatchSvg(m), { headers: { "Content-Type": "image/svg+xml" } });
-      }
-            if (url.pathname === "/img/mega/champ") {
-        const svg = await renderMegaChampSvg(
-          q.get("team") || "MI",
-          q.get("mgr") || "Manager",
-          q.get("pott") || "Player",
-          q.get("stat") || "MVP"
-        );
-        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
-      }
-      if (url.pathname === "/img/mega/manager") {
-        return new Response(
-          await renderMegaManagerSvg(env, q.get("chat") || "", q.get("user") || ""),
-          { headers: { "Content-Type": "image/svg+xml" } }
-        );
-      }
-      if (url.pathname === "/img/mega/table") {
-        return new Response(
-          await renderMegaTableSvg(env, q.get("scope") || "group", q.get("metric") || "trophies", q.get("chat") || ""),
-          { headers: { "Content-Type": "image/svg+xml" } }
-        );
-      }
-
       if (url.pathname === "/webhook" && request.method === "POST") {
         const update = await request.json();
-        if (update.message) await handleMessage(env, url.origin, update.message, ctx);
-        else if (update.callback_query) await handleCallback(env, url.origin, update.callback_query, ctx);
+        if (update.message) await handleMessage(env, url.origin, update.message);
+        else if (update.callback_query) await handleCallback(env, url.origin, update.callback_query);
         return new Response("OK");
       }
       return new Response("🏏 Prime Pitch Server is running!");
@@ -431,4 +352,3 @@ export default {
     }
   }
 };
-
