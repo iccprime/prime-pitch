@@ -6,6 +6,11 @@ import { P5 } from "./p5.js";
 import { P6 } from "./p6.js";
 
 export const PLAYERS = [...P1, ...P2, ...P3, ...P4, ...P5, ...P6];
+export const MODE_STATS_SQL = `CREATE TABLE IF NOT EXISTS mode_stats (
+  chat_id TEXT, user_id TEXT, mode TEXT, name TEXT,
+  points INTEGER DEFAULT 0, wins INTEGER DEFAULT 0,
+  PRIMARY KEY (chat_id, user_id, mode)
+)`;
 
 export const TEAM_COLORS = {
   MI:   { bg: "#004BA0", fg: "#FFFFFF", ring: "#29B6F6" },
@@ -68,7 +73,7 @@ export async function sendCardPhoto(env, chatId, pngUrl, caption, replyMarkup, f
   return tg(env, "sendMessage", fb);
 }
 
-export async function recordWin(env, chatId, userId, name, pts, ms, streak) {
+export async function recordWin(env, chatId, userId, name, pts, ms, streak, mode = "journey") {
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare(`
@@ -96,6 +101,14 @@ export async function recordWin(env, chatId, userId, name, pts, ms, streak) {
         updated_at = excluded.updated_at
     `).bind(userId, name, pts, ms, ms, streak, now)
   ]);
+    await env.DB.prepare(`
+    INSERT INTO mode_stats (chat_id, user_id, mode, name, points, wins)
+    VALUES (?, ?, ?, ?, ?, 1)
+    ON CONFLICT(chat_id, user_id, mode) DO UPDATE SET
+      name = excluded.name,
+      points = points + excluded.points,
+      wins = wins + 1
+  `).bind(chatId, userId, mode, name, pts).run();
             }
 export async function delMsg(env, chatId, msgId) {
   if (!chatId || !msgId) return;
