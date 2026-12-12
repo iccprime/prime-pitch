@@ -304,4 +304,76 @@ export async function renderMegaMatchSvg(m) {
     <text x="600" y="478" fill="#00E5FF" font-family="Arial,sans-serif" font-size="46" font-weight="900" text-anchor="middle">${esc(m.s2)}</text>
     <rect x="80" y="534" width="640" height="76" rx="20" fill="url(#neon)"/>
     <text x="400" y="584" fill="#09101D" font-family="Arial,sans-serif" font-size="28" font-weight="900" text-anchor="middle">${esc(m.winner)} WON BY ${esc(m.margin)}</text>
-    <rect x="80" y="652" width="640" height="252" rx="22" fill="#122036" stroke="
+        <rect x="80" y="652" width="640" height="252" rx="22" fill="#122036" stroke="#00E5FF" stroke-opacity="0.35" stroke-width="1.5"/>
+    <text x="400" y="704" fill="#00E676" font-family="Arial,sans-serif" font-size="20" font-weight="900" letter-spacing="2" text-anchor="middle">MAN OF THE MATCH</text>
+    <text x="400" y="752" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="32" font-weight="900" text-anchor="middle">${esc(m.motm)} — ${esc(m.motmStat)}</text>
+    <line x1="120" y1="784" x2="680" y2="784" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1.5"/>
+    <text x="400" y="832" fill="#CBD5E1" font-family="Arial,sans-serif" font-size="22" font-weight="700" text-anchor="middle">TOP BAT: ${esc(m.topBat)}</text>
+    <text x="400" y="874" fill="#CBD5E1" font-family="Arial,sans-serif" font-size="22" font-weight="700" text-anchor="middle">TOP BOWL: ${esc(m.topBowl)}</text>`;
+  return stadiumWrap(800, 1000, body);
+}
+
+export async function renderMegaChampSvg(team, mgr, pott) {
+  const logo = await fetchTeamLogo(team);
+  const col = TEAM_COL[team] || "#00E676";
+  const body = `
+    <text x="400" y="92" fill="#00E676" font-family="Arial,sans-serif" font-size="24" font-weight="900" letter-spacing="4" text-anchor="middle">BLITZ MINI-AUCTION</text>
+    <text x="400" y="162" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="60" font-weight="900" text-anchor="middle">CHAMPIONS</text>
+    ${logo ? `<image href="${logo}" x="260" y="210" width="280" height="280" preserveAspectRatio="xMidYMid meet"/>` : ""}
+    <text x="400" y="568" fill="#00E5FF" font-family="Arial,sans-serif" font-size="56" font-weight="900" text-anchor="middle">${esc(team)}</text>
+    <text x="400" y="622" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="28" font-weight="800" text-anchor="middle">MANAGER: ${esc(mgr.toUpperCase().slice(0, 20))}</text>
+    <rect x="96" y="704" width="608" height="168" rx="24" fill="#122036" stroke="url(#neon)" stroke-width="2.5"/>
+    <text x="400" y="758" fill="#00E676" font-family="Arial,sans-serif" font-size="20" font-weight="900" letter-spacing="3" text-anchor="middle">PLAYER OF THE TOURNAMENT</text>
+    <text x="400" y="828" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="38" font-weight="900" text-anchor="middle">${esc(pott.toUpperCase())}</text>`;
+  return stadiumWrap(800, 1000, body, col);
+}
+
+export async function renderMegaManagerSvg(env, chatId, userId) {
+  const gRow = await env.DB.prepare("SELECT * FROM mega_group_stats WHERE chat_id = ? AND user_id = ?").bind(chatId, userId).first();
+  const wRow = await env.DB.prepare("SELECT * FROM mega_global_stats WHERE user_id = ?").bind(userId).first();
+  const row = gRow || wRow || { name: "Manager", trophies: 0, wins: 0, matches: 0, finals: 0 };
+  const pfp = await fetchPfp(env, userId);
+  const winPct = row.matches ? `${Math.round((row.wins / row.matches) * 100)}%` : "0%";
+  const av = pfp
+    ? `<clipPath id="mav"><circle cx="400" cy="230" r="88"/></clipPath>
+       <circle cx="400" cy="230" r="95" fill="none" stroke="url(#neon)" stroke-width="5"/>
+       <image href="${pfp}" x="312" y="142" width="176" height="176" clip-path="url(#mav)" preserveAspectRatio="xMidYMid slice"/>`
+    : `<circle cx="400" cy="230" r="90" fill="#122036" stroke="url(#neon)" stroke-width="5"/>
+       <text x="400" y="252" fill="#00E5FF" font-family="Arial,sans-serif" font-size="60" font-weight="900" text-anchor="middle">${esc((row.name || "M").slice(0, 2).toUpperCase())}</text>`;
+  const box = (x, y, lbl, val, col) => `
+    <rect x="${x}" y="${y}" width="336" height="170" rx="22" fill="#122036" stroke="#00E5FF" stroke-opacity="0.28" stroke-width="1.5"/>
+    <text x="${x + 168}" y="${y + 52}" fill="#94A3B8" font-family="Arial,sans-serif" font-size="20" font-weight="800" text-anchor="middle">${lbl}</text>
+    <text x="${x + 168}" y="${y + 128}" fill="${col}" font-family="Arial,sans-serif" font-size="56" font-weight="900" text-anchor="middle">${val}</text>`;
+  const body = `
+    <text x="400" y="74" fill="#00E5FF" font-family="Arial,sans-serif" font-size="22" font-weight="900" letter-spacing="3" text-anchor="middle">PRIME PITCH • AUCTION MANAGER</text>
+    ${av}
+    <text x="400" y="388" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${esc(row.name.slice(0, 18))}</text>
+    <text x="400" y="432" fill="#00E676" font-family="Arial,sans-serif" font-size="22" font-weight="800" text-anchor="middle">${row.trophies >= 3 ? "DYNASTY OWNER" : row.trophies >= 1 ? "CHAMPION MANAGER" : "FRANCHISE OWNER"}</text>
+    ${box(48, 488, "TROPHIES", row.trophies, "#00E676")}${box(416, 488, "MATCH WINS", row.wins, "#00E5FF")}
+    ${box(48, 692, "WIN RATE", winPct, "#FFFFFF")}${box(416, 692, "FINALS", row.finals, "#38BDF8")}`;
+  return stadiumWrap(800, 1000, body);
+}
+
+export async function renderMegaTableSvg(env, scope, metric, chatId) {
+  const orderCol = metric === "wins" ? "wins DESC, trophies DESC" : metric === "pct" ? "(CAST(wins AS REAL)/MAX(1,matches)) DESC, wins DESC" : "trophies DESC, wins DESC";
+  const sql = scope === "global"
+    ? `SELECT name, trophies, wins, matches FROM mega_global_stats ORDER BY ${orderCol} LIMIT 10`
+    : `SELECT name, trophies, wins, matches FROM mega_group_stats WHERE chat_id = ? ORDER BY ${orderCol} LIMIT 10`;
+  const { results } = await (scope === "global" ? env.DB.prepare(sql) : env.DB.prepare(sql).bind(chatId)).all();
+  const title = `${scope === "global" ? "WORLDWIDE" : "GROUP"} • ${metric === "wins" ? "WINS" : metric === "pct" ? "WIN %" : "TROPHIES"}`;
+  const h = 160 + Math.max(1, (results || []).length) * 66 + 34;
+  let rows = !results?.length
+    ? `<text x="400" y="190" fill="#94A3B8" font-family="Arial,sans-serif" font-size="22" font-weight="700" text-anchor="middle">No champions yet! Run /mega to start.</text>`
+    : results.map((r, i) => {
+        const y = 132 + i * 66;
+        const col = i === 0 ? "#00E676" : i === 1 ? "#00E5FF" : i === 2 ? "#38BDF8" : "#64748B";
+        const val = metric === "wins" ? `${r.wins} W` : metric === "pct" ? `${r.matches ? Math.round((r.wins / r.matches) * 100) : 0}%` : `${r.trophies} TITLES`;
+        return `<rect x="38" y="${y}" width="724" height="54" rx="14" fill="${i < 3 ? "#12243D" : "#101B2E"}" stroke="${i === 0 ? "#00E676" : "#00E5FF"}" stroke-opacity="${i === 0 ? "0.7" : "0.18"}" stroke-width="1.5"/>
+          <text x="68" y="${y + 35}" fill="${col}" font-family="Arial,sans-serif" font-size="22" font-weight="900">#${i + 1}</text>
+          <text x="130" y="${y + 35}" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="22" font-weight="800">${esc(r.name.slice(0, 18))}</text>
+          <text x="580" y="${y + 35}" fill="#94A3B8" font-family="Arial,sans-serif" font-size="18" font-weight="700" text-anchor="end">${r.wins}/${r.matches} W</text>
+          <text x="742" y="${y + 35}" fill="${col}" font-family="Arial,sans-serif" font-size="20" font-weight="900" text-anchor="end">${val}</text>`;
+      }).join("");
+  return stadiumWrap(800, h, `<rect x="38" y="36" width="10" height="34" rx="5" fill="#00E5FF"/><text x="62" y="62" fill="#FFFFFF" font-family="Arial,sans-serif" font-size="24" font-weight="900" letter-spacing="2">BLITZ AUCTION • ${title}</text><line x1="38" y1="98" x2="762" y2="98" stroke="#00E5FF" stroke-opacity="0.2" stroke-width="1.5"/>${rows}`);
+      }
+    
