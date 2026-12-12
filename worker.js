@@ -1,7 +1,7 @@
 import { PLAYERS, esc, randId, norm, tg, cardPngUrl, sendCardPhoto, recordWin } from "./data.js";
 import { renderJourneySvg, renderProfileSvg, renderRankingsSvg } from "./cards.js";
-import { handleMegaCommand, handleMegaCallback, getMegaStateForCard } from "./mega.js";
-import { POOL_MAP, countRoles, getCoachTip } from "./mega_sim.js";
+import { handleMegaCommand, handleMegaCallback, getMegaStateForCard, countRoles, getCoachTip } from "./mega.js";
+import { POOL_MAP } from "./mega_sim.js";
 import {
   renderMegaRulesSvg, renderMegaPlayerSvg, renderMegaSoldSvg, renderMegaSquadSvg,
   renderMegaMatchSvg, renderMegaChampSvg, renderMegaManagerSvg, renderMegaTableSvg
