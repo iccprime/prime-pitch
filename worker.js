@@ -157,7 +157,9 @@ async function handleSetup(env, origin) {
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS journey_history (
       chat_id TEXT PRIMARY KEY, recent_json TEXT DEFAULT '[]', last_winner_id TEXT, streak INTEGER DEFAULT 0
     )`),
-    env.DB.prepare(HILO_TABLE_SQL)
+    env.DB.prepare(HILO_TABLE_SQL),
+    env.DB.prepare(CLASH_TABLE_SQL),
+    env.DB.prepare(CLASH_HIST_SQL)
   ]);
 
   const wh = await tg(env, "setWebhook", { url: `${origin}/webhook`, allowed_updates: ["message", "callback_query"] });
@@ -169,6 +171,8 @@ async function handleSetup(env, origin) {
       { command: "ptable", description: "Group & Worldwide leaderboard" },
       { command: "endjourney", description: "Admin: end current Journey round" },
       { command: "endhilo", description: "Admin: end current Higher or Lower round" },
+      { command: "clash", description: "Team vs Team 10-ball cricket quiz" },
+      { command: "endclash", description: "Admin: end active Team Clash" },
       { command: "pitch", description: "Commands & scoring guide" }
     ]
   });
