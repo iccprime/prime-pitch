@@ -1,5 +1,5 @@
 import { esc, tg } from "./data.js";
-import { POOL_MAP } from "./mega_pool.js";
+import { POOL_MAP } from "./mega_sim.js"";
 
 export const SET_NAMES = {
   1: "SET 1 • MARQUEE ICONS",
