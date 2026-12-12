@@ -23,12 +23,12 @@ async function fetchLeaderboard(env, scope, mode, chatId, limit = 10) {
   if (mode === "all") {
     if (scope === "global") {
       const r = await env.DB.prepare(
-        `SELECT user_id, name, points, wins FROM global_stats ORDER BY points DESC LIMIT ?`
+        `SELECT user_id, name, points, solved AS wins FROM global_stats ORDER BY points DESC LIMIT ?`
       ).bind(limit).all();
       return r.results || [];
     }
     const r = await env.DB.prepare(
-      `SELECT user_id, name, points, wins FROM group_stats WHERE chat_id = ? ORDER BY points DESC LIMIT ?`
+      `SELECT user_id, name, points, solved AS wins FROM group_stats WHERE chat_id = ? ORDER BY points DESC LIMIT ?`
     ).bind(chatId, limit).all();
     return r.results || [];
   }
@@ -106,7 +106,7 @@ export async function renderRankingsCardSvg(env, scope, mode, chatId) {
 
 export async function renderProfileCardSvg(env, chatId, userId) {
   const overall = await env.DB.prepare(
-    `SELECT name, points, wins FROM group_stats WHERE chat_id = ? AND user_id = ?`
+    `SELECT name, points, solved AS wins FROM group_stats WHERE chat_id = ? AND user_id = ?`
   ).bind(chatId, userId).first();
 
   const rankRow = await env.DB.prepare(
@@ -165,5 +165,4 @@ export async function renderProfileCardSvg(env, chatId, userId) {
   ${colSvg}
   <line x1="52" y1="${h - 24}" x2="${w - 52}" y2="${h - 24}" stroke="#34D399" stroke-opacity="0.35" stroke-width="2"/>
 </svg>`;
-  }
-      
+}
