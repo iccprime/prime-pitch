@@ -1,5 +1,5 @@
 import { esc, randId, tg, cardPngUrl, sendCardPhoto, delMsg } from "./data.js";
-import { POOL_MAP } from "./mega_pool.js";
+import { POOL_MAP } from ""./mega_sim.js";
 
 const FRANCHISES = ["MI", "CSK", "RCB", "KKR", "SRH", "RR", "DC", "PBKS", "GT", "LSG"];
 const TEAM_META = {
