@@ -142,30 +142,60 @@ function getPts(rarity) {
   return { fast: 15, base: 10, color: "#34D399" };
 }
 
-async function fetchPlayerPhoto(name) {
+async function urlToDataUri(imgUrl) {
   try {
-    const title = (WIKI_MAP[name] || name).replace(/ /g, "_");
-    const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`, {
+    const res = await fetch(imgUrl, {
       headers: { "User-Agent": "PrimePitchBot/1.0" },
       cf: { cacheTtl: 86400 }
     });
     if (!res.ok) return null;
-    const data = await res.json();
-    const imgUrl = data?.thumbnail?.source;
-    if (!imgUrl) return null;
-    const imgRes = await fetch(imgUrl, {
-      headers: { "User-Agent": "PrimePitchBot/1.0" },
-      cf: { cacheTtl: 86400 }
-    });
-    if (!imgRes.ok) return null;
-    const ct = imgRes.headers.get("content-type") || "image/jpeg";
-    const buf = new Uint8Array(await imgRes.arrayBuffer());
+    const ct = res.headers.get("content-type") || "image/jpeg";
+    const buf = new Uint8Array(await res.arrayBuffer());
     let bin = "";
     for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
     return `data:${ct};base64,${btoa(bin)}`;
-  } catch {
-    return null;
+  } catch { return null; }
+}
+
+async function fetchPlayerPhoto(name) {
+  const fullName = WIKI_MAP[name] || name;
+
+  // 1. Primary: TheSportsDB (Official Cricket Cutouts & Portraits)
+  try {
+    const res = await fetch(
+      `https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${encodeURIComponent(fullName)}`,
+      { cf: { cacheTtl: 86400 } }
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const match = (data?.player || []).find((p) => p.strSport === "Cricket" && (p.strCutout || p.strThumb));
+      const imgUrl = match?.strCutout || match?.strThumb;
+      if (imgUrl) {
+        const uri = await urlToDataUri(imgUrl);
+        if (uri) return uri;
+      }
+    }
+  } catch {}
+
+  // 2. Fallback: Cricketer-verified Wikipedia (checks "(cricketer)" first)
+  const titles = [`${fullName} (cricketer)`, fullName];
+  for (const t of titles) {
+    try {
+      const res = await fetch(
+        `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(t.replace(/ /g, "_"))}`,
+        { headers: { "User-Agent": "PrimePitchBot/1.0" }, cf: { cacheTtl: 86400 } }
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      const desc = `${data.description || ""} ${data.extract || ""}`.toLowerCase();
+      if (data.type === "disambiguation" || !desc.includes("cricket")) continue;
+      if (data?.thumbnail?.source) {
+        const uri = await urlToDataUri(data.thumbnail.source);
+        if (uri) return uri;
+      }
+    } catch {}
   }
+  return null;
 }
 
 function pickMatchup() {
