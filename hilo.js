@@ -371,7 +371,7 @@ async function revealHilo(env, chatId, msgId, game) {
     const w = winners[i];
     const pts = i === 0 ? fast : base;
     const ms = Math.max(500, w.ts - game.started_at);
-    await recordWin(env, chatId, w.uid, w.name, pts, ms, 1);
+    await recordWin(env, chatId, w.uid, w.name, pts, ms, 1, "hilo");
     lines.push(`${i === 0 ? "⚡" : "✅"} <b>${esc(w.name)}</b>  +${pts} pts`);
   }
   for (const l of losers) {
