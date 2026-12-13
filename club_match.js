@@ -439,4 +439,417 @@ function buildMatchPdfBytes(s, winnerClub, potm) {
   const kidIds = pages.map((_, i) => `${5 + i * 2} 0 R`).join(" ");
   objs.push(`2 0 obj << /Type /Pages /Kids [${kidIds}] /Count ${pages.length} >> endobj`);
   objs.push("3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Courier >> endobj");
-  objs.push("4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >> end
+    objs.push("4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >> endobj");
+
+  pages.forEach((stream, i) => {
+    const pId = 5 + i * 2;
+    const cId = pId + 1;
+    objs.push(`${pId} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${cId} 0 R >> endobj`);
+    objs.push(`${cId} 0 obj << /Length ${stream.length} >> stream\n${stream}\nendstream endobj`);
+  });
+
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const o of objs) { offsets.push(pdf.length); pdf += o + "\n"; }
+  const xrefPos = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i++) pdf += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
+  pdf += `trailer << /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+  return new TextEncoder().encode(pdf);
+}
+
+async function sendPdfDocument(env, chatId, filename, bytes, caption) {
+  const fd = new FormData();
+  fd.append("chat_id", String(chatId));
+  fd.append("caption", caption);
+  fd.append("parse_mode", "HTML");
+  fd.append("document", new Blob([bytes], { type: "application/pdf" }), filename);
+  return fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendDocument`, { method: "POST", body: fd });
+}
+
+async function finalizeMatch(env, origin, chatId, s, winnerTeam, loserTeam, marginText) {
+  await delMsg(env, chatId, s.msgId);
+  await env.DB.prepare("DELETE FROM club_matches WHERE chat_id = ?").bind(chatId).run();
+
+  const allP = [...s.home.xi.map((p) => ({ ...p, club: s.home.club })), ...s.away.xi.map((p) => ({ ...p, club: s.away.club }))];
+  allP.sort((a, b) => (b.runs + b.wkts * 25) - (a.runs + a.wkts * 25));
+  const potm = allP[0];
+
+  const stmts = [
+    env.DB.prepare("UPDATE club_users SET wins = wins + 1, coins = coins + 120 WHERE user_id = ?").bind(winnerTeam.uid),
+    env.DB.prepare("UPDATE club_users SET losses = losses + 1, coins = coins + 40 WHERE user_id = ?").bind(loserTeam.uid)
+  ];
+  for (const p of allP) {
+    if (p.balls > 0 || p.bBalls > 0) {
+      stmts.push(env.DB.prepare(
+        `UPDATE club_cards SET
+          runs = runs + ?, wickets = wickets + ?, matches = matches + 1, potm = potm + ?,
+          balls_faced = COALESCE(balls_faced, 0) + ?, fours = COALESCE(fours, 0) + ?, sixes = COALESCE(sixes, 0) + ?,
+          outs = COALESCE(outs, 0) + ?, balls_bowled = COALESCE(balls_bowled, 0) + ?, runs_conceded = COALESCE(runs_conceded, 0) + ?,
+          high_score = CASE WHEN ? > COALESCE(high_score, 0) THEN ? ELSE COALESCE(high_score, 0) END
+        WHERE uid = ?`
+      ).bind(
+        p.runs, p.wkts, p.uid === potm.uid ? 1 : 0,
+        p.balls, p.fours, p.sixes, p.out ? 1 : 0,
+        p.bBalls, p.conc, p.runs, p.runs, p.uid
+      ));
+    }
+  }
+  await env.DB.batch(stmts);
+
+  const i1 = s.inn1, i2 = s.inn2 || s.inn;
+  const t1 = s[i1.bat], t2 = s[i2.bat];
+  const topBat = (t) => [...t.xi].sort((a, b) => b.runs - a.runs).slice(0, 2).filter((p) => p.balls > 0)
+    .map((p) => `${shortName(p.name, 13)} ${p.runs}${p.out ? "" : "*"}(${p.balls})`).join("  ·  ") || "—";
+  const topBwl = (t) => [...t.xi].sort((a, b) => b.wkts - a.wkts || a.conc - b.conc).slice(0, 2).filter((p) => p.bBalls > 0)
+    .map((p) => `${shortName(p.name, 13)} ${p.wkts}/${p.conc}`).join("  ·  ") || "—";
+
+  const fullText =
+    `🏁  <b>FULL-TIME  ·  CRICKET CLUB</b>\n` +
+    `<i>${esc(s.home.name)} (${esc(s.home.club)}) vs ${esc(s.away.name)} (${esc(s.away.club)})</i>\n\n` +
+    `🏆  <b>${esc(marginText)}</b>  (+120 🪙)\n\n` +
+    `🏏  <b>${esc(t1.club)}:</b>  <b>${i1.runs}/${i1.wkts}</b>  <i>(${i1.over}.${i1.ballInOver} ov)</i>\n` +
+    `<i>${esc(topBat(t1))}</i>\n\n` +
+    `🏏  <b>${esc(t2.club)}:</b>  <b>${i2.runs}/${i2.wkts}</b>  <i>(${i2.over}.${i2.ballInOver} ov)</i>\n` +
+    `<i>${esc(topBat(t2))}</i>\n\n` +
+    `🎯  <b>Best Bowling:</b>  <i>${esc(topBwl(t2))}  |  ${esc(topBwl(t1))}</i>\n\n` +
+    `🏅  <b>POTM:</b>  <b>${esc(potm.name)}</b>  (${potm.runs}r, ${potm.fours}×4, ${potm.sixes}×6 · ${potm.wkts}/${potm.conc})`;
+
+  await tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: fullText });
+
+  const pdfBytes = buildMatchPdfBytes(s, winnerTeam.club, potm);
+  const fname = `PrimePitch_${s.home.club.replace(/\W+/g, "")}_vs_${s.away.club.replace(/\W+/g, "")}.pdf`;
+  return sendPdfDocument(env, chatId, fname, pdfBytes, `📄  <b>Official Scorecard &amp; Secret Tactics Report</b>\n<i>Tap to open full scorecard &amp; hidden 5×5 mind-game log.</i>`);
+}
+
+async function handleInningsEnd(env, origin, chatId, s) {
+  const inn = s.inn;
+
+  if (s.innNum === 1) {
+    s.inn1 = inn;
+    s.target = inn.runs + 1;
+    s.innNum = 2;
+    s.inn = makeInnings(inn.bwl, inn.bat, false);
+    s.lastBalls = [];
+    await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+    return postFreshOverMsg(env, chatId, s, `🔔  <b>INNINGS BREAK!</b>  ${esc(s[s.inn1.bat].club)} posted <b>${s.inn1.runs}/${s.inn1.wkts}</b> — Target: <b>${s.target}</b>!`, matchKb(s));
+  }
+
+  if (s.innNum === 2) {
+    s.inn2 = inn;
+    const t1 = s[s.inn1.bat], t2 = s[inn.bat];
+    if (inn.runs > s.inn1.runs) return finalizeMatch(env, origin, chatId, s, t2, t1, `${t2.club} WON BY ${10 - inn.wkts} WICKETS!`);
+    if (s.inn1.runs > inn.runs) return finalizeMatch(env, origin, chatId, s, t1, t2, `${t1.club} WON BY ${s.inn1.runs - inn.runs} RUNS!`);
+
+    // TIE -> SUPER OVER!
+    s.isSuperOver = true;
+    s.soNum = 1;
+    s.innNum = 3;
+    s.target = null;
+    s.inn = makeInnings(inn.bat, inn.bwl, true);
+    s.lastBalls = [];
+    await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+    return postFreshOverMsg(env, chatId, s, `🔥  <b>MATCH TIED! SUPER OVER #1 BEGINS!</b>\n<i>Ball-by-ball tactical picks · 2 wickets = All Out!</i>`, matchKb(s));
+  }
+
+  if (s.innNum === 3) {
+    s.so1 = inn;
+    s.target = inn.runs + 1;
+    s.innNum = 4;
+    s.inn = makeInnings(inn.bwl, inn.bat, true);
+    s.lastBalls = [];
+    await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+    return postFreshOverMsg(env, chatId, s, `🔥  <b>SUPER OVER CHASE!</b>  Target: <b>${s.target}</b> off 6 balls!`, matchKb(s));
+  }
+
+  const t1 = s[s.so1.bat], t2 = s[inn.bat];
+  if (inn.runs > s.so1.runs) return finalizeMatch(env, origin, chatId, s, t2, t1, `${t2.club} WON IN SUPER OVER #${s.soNum}!`);
+  if (s.so1.runs > inn.runs) return finalizeMatch(env, origin, chatId, s, t1, t2, `${t1.club} WON IN SUPER OVER #${s.soNum}!`);
+
+  s.soNum++;
+  s.innNum = 3;
+  s.target = null;
+  s.inn = makeInnings(inn.bat, inn.bwl, true);
+  s.lastBalls = [];
+  await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+  return postFreshOverMsg(env, chatId, s, `🤯  <b>SUPER OVER TIED! SUPER OVER #${s.soNum} BEGINS!</b>`, matchKb(s));
+}
+
+async function fireMilestones(env, origin, chatId, miles) {
+  for (const m of miles) {
+    const q = `t=${encodeURIComponent(m.title)}&p=${encodeURIComponent(m.player)}&s=${encodeURIComponent(m.stat)}&c=${encodeURIComponent(m.club)}&col=${encodeURIComponent(m.color)}`;
+    await sendCardPhoto(env, chatId, cardPngUrl(origin, `/img/clubmile?${q}`), `✨  <b>${esc(m.title)}</b> — ${esc(m.player)} (${esc(m.stat)})`, null, "");
+  }
+}
+
+export async function handleClubMatchCallback(env, origin, cb) {
+  const parts = (cb.data || "").split(":");
+  const act = parts[1], mid = parts[2];
+  const chatId = String(cb.message.chat.id);
+  const uid = String(cb.from.id);
+  const name = cb.from.first_name || "Player";
+  const toast = (t, a = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text: t, show_alert: a });
+
+  const row = await env.DB.prepare("SELECT * FROM club_matches WHERE chat_id = ? AND match_id = ?").bind(chatId, mid).first();
+  if (!row) return toast("Match ended or expired!", true);
+  const s = JSON.parse(row.state_json);
+
+  if (act === "cancel") {
+    if (uid !== s.home.uid) return toast("Only the host can cancel!", true);
+    await env.DB.prepare("DELETE FROM club_matches WHERE chat_id = ?").bind(chatId).run();
+    await toast("Cancelled");
+    return delMsg(env, chatId, s.msgId);
+  }
+
+  // Step 1: Host locks match format -> Open Join Lobby
+  if (act === "fmt") {
+    if (s.phase !== "format" || uid !== s.home.uid) return toast("Only the host chooses the format!", true);
+    s.overs = parseInt(parts[3] || "5", 10);
+    s.phase = "lobby";
+    await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+    await toast(`${s.overs} Overs selected!`);
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: s.msgId, parse_mode: "HTML",
+      text:
+        `🏟️  <b>CRICKET CLUB  ·  1v1 CHALLENGE</b>\n\n` +
+        `👑  <b>Host (Home):</b> ${esc(s.home.name)}  (<i>${esc(s.home.club)}</i>)\n` +
+        `🏏  <b>Format:</b> ${s.overs} Overs\n` +
+        `🔒  <b>Hidden 5×5 Tactics</b>  ·  Final Over Thriller  ·  Super Over\n\n` +
+        `<i>Waiting for an opponent to join...</i>`,
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: `⚔️ Join Match (${s.overs} Ov)`, callback_data: `cm:join:${mid}` }],
+          [{ text: "❌ Cancel", callback_data: `cm:cancel:${mid}` }]
+        ]
+      }
+    });
+  }
+
+  // Step 2: Opponent Joins -> Show both players & Home picks Pitch
+  if (act === "join") {
+    if (s.phase !== "lobby") return toast("Match already filled!", true);
+    if (uid === s.home.uid) return toast("You can't join your own match! Wait for a friend.", true);
+    const { user } = await ensureClubUser(env, uid, name);
+    const xi = await loadXi(env, uid);
+    if (xi.length < 11) return toast("Run /autoset first to fill your 11!", true);
+
+    s.away = { uid, name, club: user.club_name, xi };
+    s.phase = "pitch";
+    const lock = await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ? AND updated_at = ?")
+      .bind(JSON.stringify(s), Date.now(), chatId, row.updated_at).run();
+    if (!lock.meta?.changes) return toast("Someone else just joined!");
+
+    await toast("Match joined!");
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: s.msgId, parse_mode: "HTML",
+      text:
+        `⚔️  <b>MATCH CONFIRMED  ·  ${s.overs} OVERS</b>\n\n` +
+        `👑  <b>Home:</b> ${esc(s.home.name)}  (<i>${esc(s.home.club)}</i>)\n` +
+        `✈️  <b>Away:</b> ${esc(s.away.name)}  (<i>${esc(s.away.club)}</i>)\n\n` +
+        `🏟️  <b>${esc(s.home.name)}</b> (Home) — Select the Pitch Surface:`,
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "🟢 Green Seam", callback_data: `cm:pitch:${mid}:green` }, { text: "🟤 Dusty Turner", callback_data: `cm:pitch:${mid}:dusty` }],
+          [{ text: "🟡 Flat Road", callback_data: `cm:pitch:${mid}:flat` }, { text: "⚪ Sporting Pitch", callback_data: `cm:pitch:${mid}:sporting` }],
+          [{ text: "🔵 Slow & Low", callback_data: `cm:pitch:${mid}:slow` }, { text: "🌧️ Overcast Swing", callback_data: `cm:pitch:${mid}:overcast` }]
+        ]
+      }
+    });
+  }
+
+  // Step 3: Home locks Pitch -> Away calls Heads or Tails
+  if (act === "pitch") {
+    if (s.phase !== "pitch" || uid !== s.home.uid) return toast("Only Home Captain picks the pitch!", true);
+    s.pitch = parts[3] || "sporting";
+    s.phase = "coin";
+    await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+    await toast("Pitch locked!");
+    const p = PITCHES[s.pitch];
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: s.msgId, parse_mode: "HTML",
+      text:
+        `🪙  <b>COIN TOSS</b>\n\n` +
+        `${p.ico}  <b>Pitch:</b> ${p.name}  (${s.overs} Overs)\n` +
+        `👑  ${esc(s.home.club)}  vs  ${esc(s.away.club)}  ✈️\n\n` +
+        `✈️  <b>${esc(s.away.name)}</b> (Away) — Call Heads or Tails:`,
+      reply_markup: {
+        inline_keyboard: [[
+          { text: "🪙 Heads", callback_data: `cm:coin:${mid}:H` },
+          { text: "🪙 Tails", callback_data: `cm:coin:${mid}:T` }
+        ]]
+      }
+    });
+  }
+
+  // Step 4: Fair 50/50 Coin Flip -> Toss Winner chooses Bat or Bowl
+  if (act === "coin") {
+    if (s.phase !== "coin" || uid !== s.away.uid) return toast("Only Away Captain calls the coin!", true);
+    const call = parts[3];
+    const flip = Math.random() < 0.5 ? "H" : "T";
+    const flipWord = flip === "H" ? "HEADS" : "TAILS";
+    s.tossWinner = call === flip ? "away" : "home";
+    s.phase = "toss";
+    await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+    const tw = s[s.tossWinner];
+    await toast(`Coin landed on ${flipWord}!`);
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: s.msgId, parse_mode: "HTML",
+      text:
+        `🪙  <b>COIN LANDED ON ${flipWord}!</b>\n\n` +
+        `🎉  <b>${esc(tw.name)}</b> (<i>${esc(tw.club)}</i>) won the toss!\n\n` +
+        `Choose whether to Bat or Bowl first:`,
+      reply_markup: {
+        inline_keyboard: [[
+          { text: "🏏 Bat First", callback_data: `cm:toss:${mid}:bat` },
+          { text: "⚾ Bowl First", callback_data: `cm:toss:${mid}:bowl` }
+        ]]
+      }
+    });
+  }
+
+  // Step 5: Toss Winner picks Bat/Bowl -> Launch Over 1 Fresh Card
+  if (act === "toss") {
+    if (s.phase !== "toss" || uid !== s[s.tossWinner].uid) return toast("Only the toss winner decides!", true);
+    const other = s.tossWinner === "away" ? "home" : "away";
+    const batFirst = parts[3] === "bat" ? s.tossWinner : other;
+    const bwlFirst = batFirst === "away" ? "home" : "away";
+    s.phase = "live";
+    s.inn = makeInnings(batFirst, bwlFirst, false);
+    await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+    await toast("Match Live!");
+    return postFreshOverMsg(env, chatId, s, "", matchKb(s));
+  }
+
+  if (s.phase !== "live") return toast("Match not live!", true);
+  const inn = s.inn;
+  const batUid = s[inn.bat].uid;
+  const bwlUid = s[inn.bwl].uid;
+
+  if (act === "bwl") {
+    if (uid !== bwlUid) return toast("Only the bowling captain picks the bowler!", true);
+    if (inn.step !== "bwl") return toast("Bowler already locked!");
+    inn.bowlerIdx = parseInt(parts[3], 10);
+    inn.step = "w_tac";
+    await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+    await toast("Bowler locked!");
+    return tg(env, "editMessageText", { chat_id: chatId, message_id: s.msgId, parse_mode: "HTML", text: buildLiveCardText(s), reply_markup: matchKb(s) });
+  }
+
+  const executePlay = async () => {
+    const batT = inn.batPick, bwlT = inn.bwlPick;
+
+    // MODE A: SUPER OVER (Ball-by-Ball Tactical Picks)
+    if (s.isSuperOver) {
+      inn.lastComm = [];
+      const res = simSingleBall(s, inn, batT, bwlT);
+      s.tacLog.push({ tag: `SO${s.soNum}.${inn.ballInOver}`, batT, bwlT, adv: res.adv, balls: res.outcome });
+      inn.batPick = null;
+      inn.bwlPick = null;
+      inn.step = "w_tac";
+      const done = inn.ballInOver >= 6 || inn.wkts >= inn.maxWkts || (s.target && inn.runs >= s.target);
+      await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+      if (done) return handleInningsEnd(env, origin, chatId, s);
+      return postFreshOverMsg(env, chatId, s, "", matchKb(s));
+    }
+
+    // MODE B: 2ND INNINGS FINAL OVER — BALL-BY-BALL THRILLER!
+    if (s.innNum === 2 && inn.over === s.overs - 1) {
+      const allMiles = [];
+      const ballsRec = [];
+      inn.lastComm = [];
+      await postFreshOverMsg(env, chatId, s, `🔥  <b>FINAL OVER STARTING...</b>`, { inline_keyboard: [] });
+      for (let b = 0; b < 6; b++) {
+        if (inn.wkts >= inn.maxWkts || (s.target && inn.runs >= s.target)) break;
+        const res = simSingleBall(s, inn, batT, bwlT);
+        ballsRec.push(res.outcome);
+        allMiles.push(...res.miles);
+        await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+        const tag = res.outcome === "W" ? "💥 WICKET!" : res.outcome === "6" ? "🚀 MASSIVE SIX!" : res.outcome === "4" ? "⚡ CRACKING FOUR!" : `🏏 ${res.outcome} Run(s)`;
+        await tg(env, "editMessageText", {
+          chat_id: chatId, message_id: s.msgId, parse_mode: "HTML",
+          text: buildLiveCardText(s, `🔥  <b>FINAL OVER  ·  BALL ${b + 1}:</b>  ${tag}`),
+          reply_markup: { inline_keyboard: [] }
+        });
+        if (inn.wkts >= inn.maxWkts || (s.target && inn.runs >= s.target)) break;
+        await sleep(1600);
+      }
+      s.tacLog.push({ tag: `I2 Ov${s.overs}`, batT, bwlT, adv: MATRIX[batT][bwlT], balls: ballsRec.join(" ") });
+      await fireMilestones(env, origin, chatId, allMiles);
+      finishOver(inn);
+      return handleInningsEnd(env, origin, chatId, s);
+    }
+
+    // MODE C: STANDARD FULL OVER SIM (Deletes old over msg -> Sends fresh over msg)
+    const allMiles = [];
+    const ballsRec = [];
+    inn.lastComm = [];
+    for (let b = 0; b < 6; b++) {
+      if (inn.wkts >= inn.maxWkts || (s.target && inn.runs >= s.target)) break;
+      const res = simSingleBall(s, inn, batT, bwlT);
+      ballsRec.push(res.outcome);
+      allMiles.push(...res.miles);
+    }
+    s.tacLog.push({ tag: `I${s.innNum} Ov${inn.over + 1}`, batT, bwlT, adv: MATRIX[batT][bwlT], balls: ballsRec.join(" ") });
+    finishOver(inn);
+    await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+    await fireMilestones(env, origin, chatId, allMiles);
+
+    const doneInn = inn.over >= s.overs || inn.wkts >= inn.maxWkts || (s.target && inn.runs >= s.target);
+    if (doneInn) return handleInningsEnd(env, origin, chatId, s);
+    return postFreshOverMsg(env, chatId, s, "", matchKb(s));
+  };
+
+  if (act === "afk") {
+    const wait = 45000 - (Date.now() - row.updated_at);
+    if (wait > 0) return toast(`⏳ Auto-Play unlocks in ${Math.ceil(wait / 1000)}s`, true);
+    if (inn.bowlerIdx < 0) inn.bowlerIdx = getAvailBowlers(s, s[inn.bwl], inn.lastBowler)[0].i;
+    if (inn.bwlPick === null) inn.bwlPick = Math.floor(Math.random() * 5);
+    if (inn.batPick === null) inn.batPick = Math.floor(Math.random() * 5);
+    await toast("⏱️ Auto-played AFK turn!");
+    return executePlay();
+  }
+
+  if (act === "tac") {
+    const side = parts[3], pick = parseInt(parts[4], 10);
+    if (side === "w") {
+      if (uid !== bwlUid) return toast("Only the bowling captain picks Bowling Plan!", true);
+      if (inn.step !== "w_tac") return toast("Already locked!");
+      inn.bwlPick = pick;
+      inn.step = "b_tac";
+      await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+      await toast("🔒 Bowling Plan locked!");
+      return tg(env, "editMessageText", { chat_id: chatId, message_id: s.msgId, parse_mode: "HTML", text: buildLiveCardText(s), reply_markup: matchKb(s) });
+    }
+    if (side === "b") {
+      if (uid !== batUid) return toast("Only the batting captain picks Batting Approach!", true);
+      if (inn.step !== "b_tac") return toast("Wait for bowling captain!");
+      inn.batPick = pick;
+      const lock = await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ? AND updated_at = ?")
+        .bind(JSON.stringify(s), Date.now(), chatId, row.updated_at).run();
+            if (!lock.meta?.changes) return toast("Simulating...");
+      await toast("🔒 Batting Approach locked! Simming...");
+      return executePlay();
+    }
+  }
+}
+
+export async function renderMatchHudSvg() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="460"><rect width="800" height="460" fill="#08090D"/></svg>`;
+}
+
+export function renderMilestoneSvg(title, player, stat, club, color = "#F5B841") {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="360" viewBox="0 0 800 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#141722"/><stop offset="100%" stop-color="#07080C"/></linearGradient>
+    <radialGradient id="gl" cx="50%" cy="40%" r="60%"><stop offset="0%" stop-color="${color}" stop-opacity="0.28"/><stop offset="100%" stop-color="#07080C" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="800" height="360" fill="url(#bg)"/>
+  <rect width="800" height="360" fill="url(#gl)"/>
+  <rect x="20" y="20" width="760" height="320" rx="18" fill="none" stroke="${color}" stroke-opacity="0.55" stroke-width="2"/>
+  <text x="400" y="88" fill="${color}" font-family="Arial,Helvetica,sans-serif" font-size="22" font-weight="900" letter-spacing="6" text-anchor="middle">✨ ${esc(title.toUpperCase())} ✨</text>
+  <text x="400" y="176" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="48" font-weight="900" text-anchor="middle">${esc(player.toUpperCase())}</text>
+  <text x="400" y="246" fill="${color}" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${esc(stat)}</text>
+  <text x="400" y="302" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" letter-spacing="4" text-anchor="middle">${esc(club.toUpperCase())}  ·  CRICKET CLUB</text>
+</svg>`;
+}
