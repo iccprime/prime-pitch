@@ -218,10 +218,13 @@ async function renderBenchView(env, userId, page = 0) {
     `• <b>${esc(x.card.name)}</b> (${x.card.role}) — <b>${x.card.ovr} OVR</b>${x.upgrade ? ` <i>+${x.upgrade}</i>` : ""}`
   ).join("\n");
 
-  const rows = slice.map((x) => [{
-    text: `🔄 Sub In: ${x.card.name} (${x.card.ovr} ${x.card.role})`,
-    callback_data: `cb:pick:${userId}:${x.uid}`
-  }]);
+    const rows = slice.map((x) => {
+    const sell = RARITY_META[x.card.rarity].sell;
+    return [
+      { text: `🔄 ${x.card.name} (${x.card.ovr})`, callback_data: `cb:pick:${userId}:${x.uid}` },
+      { text: `💸 +${sell}🪙`, callback_data: `cb:brel:${userId}:${x.uid}:${p}` }
+    ];
+  });
 
   const nav = [];
   if (p > 0) nav.push({ text: "◀️ Prev", callback_data: `cb:bench:${userId}:${p - 1}` });
@@ -357,6 +360,22 @@ export async function handleClubCallback(env, origin, cb) {
       reply_markup: { inline_keyboard: [[{ text: "🖼️ View Updated XI", callback_data: `cb:xi:${uid}` }, { text: "📋 Back to Bench", callback_data: `cb:bench:${uid}:0` }]] }
     });
   }
+
+    if (action === "brel") {
+    const benchUid = parseInt(parts[3], 10);
+    const page = parseInt(parts[4] || "0", 10);
+    const row = await env.DB.prepare("SELECT * FROM club_cards WHERE uid = ? AND user_id = ? AND xi_slot = 0").bind(benchUid, uid).first();
+    if (!row) return toast("Player not on bench!", true);
+    const card = getCardById(row.card_id, row.upgrade);
+    const sell = RARITY_META[card.rarity].sell;
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM club_cards WHERE uid = ? AND user_id = ?").bind(benchUid, uid),
+      env.DB.prepare("UPDATE club_users SET coins = coins + ? WHERE user_id = ?").bind(sell, uid)
+    ]);
+    await toast(`💸 Released ${card.name} for +${sell} Coins!`);
+    const v = await renderBenchView(env, uid, page);
+    return tg(env, "editMessageText", { chat_id: chatId, message_id: msgId, parse_mode: "HTML", text: v.text, reply_markup: v.kb });
+      }
 
   if (action === "sign" || action === "rel") {
     const sc = await env.DB.prepare("SELECT * FROM club_scouts WHERE user_id = ?").bind(uid).first();
