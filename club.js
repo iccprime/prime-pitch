@@ -21,7 +21,15 @@ export const CLUB_SQLS = [
     user_id TEXT PRIMARY KEY, card_id TEXT, msg_id INTEGER, created_at INTEGER
   )`
 ];
-
+export const CLUB_MIGRATIONS = [
+  "ALTER TABLE club_cards ADD COLUMN balls_faced INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN fours INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN sixes INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN outs INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN high_score INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN balls_bowled INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN runs_conceded INTEGER DEFAULT 0"
+];
 function fmtTime(ms) {
   const s = Math.max(1, Math.ceil(ms / 1000));
   const h = Math.floor(s / 3600);
@@ -190,12 +198,18 @@ export async function showXiCard(env, origin, chatId, userId, firstName, replyTo
   const { user } = await ensureClubUser(env, userId, firstName);
   const png = cardPngUrl(origin, `/img/clubxi?user=${encodeURIComponent(userId)}&t=${Date.now()}`);
   const caption = `🖼️ <b>${esc(user.club_name)}  •  PLAYING XI</b>\n<i>Tap Bench &amp; Swap below to make changes.</i>`;
-  const kb = {
-    inline_keyboard: [[
-      { text: "📋 Bench & Swap", callback_data: `cb:bench:${userId}:0` },
-      { text: "⚡ Auto-Best XI", callback_data: `cb:auto:${userId}` }
-    ]]
+    const kb = {
+    inline_keyboard: [
+      [
+        { text: "📋 Bench & Swap", callback_data: `cb:bench:${userId}:0` },
+        { text: "🔀 Reorder XI", callback_data: `cb:ord:${userId}` }
+      ],
+      [
+        { text: "⚡ Auto-Best XI", callback_data: `cb:auto:${userId}` }
+      ]
+    ]
   };
+  
   return sendCardPhoto(env, chatId, png, caption, kb, caption, replyToId);
 }
 
@@ -386,6 +400,69 @@ export async function handleClubCallback(env, origin, cb) {
     const card = getCardById(sc.card_id);
     const rm = RARITY_META[card.rarity];
 
+      if (action === "ord") {
+    const cards = await getUserCards(env, uid);
+    const xi = cards.filter((c) => c.xi_slot > 0).sort((a, b) => a.xi_slot - b.xi_slot);
+    const rows = [];
+    for (let i = 0; i < xi.length; i += 2) {
+      const r = [{ text: `#${xi[i].xi_slot} ${xi[i].card.name}`, callback_data: `cb:ord1:${uid}:${xi[i].xi_slot}` }];
+      if (xi[i + 1]) r.push({ text: `#${xi[i + 1].xi_slot} ${xi[i + 1].card.name}`, callback_data: `cb:ord1:${uid}:${xi[i + 1].xi_slot}` });
+      rows.push(r);
+    }
+    await toast("Pick 1st player to move");
+    return tg(env, "sendMessage", {
+      chat_id: chatId, parse_mode: "HTML",
+      text: `🔀  <b>REORDER PLAYING XI</b>\n\nTap the <b>1st player</b> you want to move up or down:`,
+      reply_markup: { inline_keyboard: rows }
+    });
+  }
+
+  if (action === "ord1") {
+    const s1 = parseInt(parts[3], 10);
+    const cards = await getUserCards(env, uid);
+    const xi = cards.filter((c) => c.xi_slot > 0).sort((a, b) => a.xi_slot - b.xi_slot);
+    const first = xi.find((c) => c.xi_slot === s1);
+    if (!first) return toast("Slot not found!", true);
+
+    const others = xi.filter((c) => c.xi_slot !== s1);
+    const rows = [];
+    for (let i = 0; i < others.length; i += 2) {
+      const r = [{ text: `#${others[i].xi_slot} ${others[i].card.name}`, callback_data: `cb:ord2:${uid}:${s1}:${others[i].xi_slot}` }];
+      if (others[i + 1]) r.push({ text: `#${others[i + 1].xi_slot} ${others[i + 1].card.name}`, callback_data: `cb:ord2:${uid}:${s1}:${others[i + 1].xi_slot}` });
+      rows.push(r);
+    }
+    await toast("Pick slot to swap with");
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: msgId, parse_mode: "HTML",
+      text: `🔀  <b>MOVING: #${s1} ${esc(first.card.name)}</b>\n\nNow tap the player to swap positions with:`,
+      reply_markup: { inline_keyboard: rows }
+    });
+  }
+
+  if (action === "ord2") {
+    const s1 = parseInt(parts[3], 10);
+    const s2 = parseInt(parts[4], 10);
+    const cards = await getUserCards(env, uid);
+    const p1 = cards.find((c) => c.xi_slot === s1);
+    const p2 = cards.find((c) => c.xi_slot === s2);
+    if (!p1 || !p2) return toast("Players not found!", true);
+
+    await env.DB.batch([
+      env.DB.prepare("UPDATE club_cards SET xi_slot = ? WHERE uid = ? AND user_id = ?").bind(s2, p1.uid, uid),
+      env.DB.prepare("UPDATE club_cards SET xi_slot = ? WHERE uid = ? AND user_id = ?").bind(s1, p2.uid, uid)
+    ]);
+    await toast(`✅ Swapped #${s1} & #${s2}!`);
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: msgId, parse_mode: "HTML",
+      text: `✅  <b>Batting Order Updated!</b>\n\n• <b>#${s2}</b>  ${esc(p1.card.name)}\n• <b>#${s1}</b>  ${esc(p2.card.name)}`,
+      reply_markup: {
+        inline_keyboard: [[
+          { text: "🔀 Swap Another", callback_data: `cb:ord:${uid}` },
+          { text: "🖼️ View Updated XI", callback_data: `cb:xi:${uid}` }
+        ]]
+      }
+    });
+  }
     if (action === "rel") {
       await env.DB.prepare("UPDATE club_users SET coins = coins + ? WHERE user_id = ?").bind(rm.sell, uid).run();
       await toast(`💸 Released for +${rm.sell} Coins!`);
@@ -673,48 +750,66 @@ export async function showClubCareer(env, chatId, userId, firstName, query = "",
   const cards = await getUserCards(env, userId);
   const q = String(query || "").trim().toLowerCase();
 
-  // Individual Player Career Lookup: /career <name>
   if (q) {
-    const match = cards.find((c) => c.card.name.toLowerCase().includes(q));
-    if (!match) {
+    const m = cards.find((c) => c.card.name.toLowerCase().includes(q));
+    if (!m) {
       return tg(env, "sendMessage", {
         chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML",
         text: `❌ No player matching <b>${esc(query)}</b> found in <b>${esc(user.club_name)}</b>.`
       });
     }
-    const p = match.card;
-    const status = match.xi_slot > 0 ? `Playing XI (#${match.xi_slot})` : "Bench Reserve";
-    const upg = match.upgrade ? ` (+${match.upgrade})` : "";
+    const p = m.card;
+    const status = m.xi_slot > 0 ? `Playing XI (#${m.xi_slot})` : "Bench Reserve";
+    const runs = m.runs || 0, bf = m.balls_faced || 0, outs = m.outs || 0;
+    const fours = m.fours || 0, sixes = m.sixes || 0, hs = m.high_score || 0;
+    const wkts = m.wickets || 0, bb = m.balls_bowled || 0, rc = m.runs_conceded || 0;
+
+    const batAvg = outs > 0 ? (runs / outs).toFixed(1) : runs > 0 ? `${runs}.0*` : "—";
+    const sr = bf > 0 ? ((runs / bf) * 100).toFixed(1) : "—";
+    const ovStr = `${Math.floor(bb / 6)}.${bb % 6}`;
+    const econ = bb > 0 ? ((rc / bb) * 6).toFixed(2) : "—";
+    const bwlAvg = wkts > 0 ? (rc / wkts).toFixed(1) : "—";
+
     const text =
-      `📊 <b>PLAYER CAREER  ·  ${esc(p.name.toUpperCase())}</b>\n` +
-      `<i>${esc(user.club_name)}  ·  ${status}</i>\n\n` +
-      `<blockquote>⭐ <b>OVR:</b> ${p.ovr}${upg}  (${p.role} · ${p.nat})\n` +
-      `🏏 <b>BAT:</b> ${p.bat}  |  ⚾ <b>BWL:</b> ${p.bwl}  |  🔥 <b>CLT:</b> ${p.clutch}\n\n` +
-      `🏟️ <b>Matches:</b> ${match.matches || 0}\n` +
-      `🏏 <b>Career Runs:</b> ${match.runs || 0}\n` +
-      `⚾ <b>Career Wickets:</b> ${match.wickets || 0}\n` +
-      `🏅 <b>POTM Awards:</b> ${match.potm || 0}</blockquote>`;
+      `📊  <b>${esc(p.name.toUpperCase())}</b>\n` +
+      `<i>${esc(user.club_name)}  ·  ${status}  ·  OVR ${p.ovr}${m.upgrade ? ` (+${m.upgrade})` : ""}</i>\n\n` +
+      `⭐  <b>Ratings:</b>  BAT ${p.bat}  ·  BWL ${p.bwl}  ·  CLT ${p.clutch}\n` +
+      `🏟️  <b>Matches:</b>  ${m.matches || 0}   ·   🏅 <b>POTM:</b>  ${m.potm || 0}\n\n` +
+      `🏏  <b>BATTING CAREER</b>\n` +
+      `Runs: <b>${runs}</b>  (${bf}b)   ·   HS: <b>${hs}</b>\n` +
+      `Avg: <b>${batAvg}</b>   ·   SR: <b>${sr}</b>\n` +
+      `Fours: <b>${fours}</b>   ·   Sixes: <b>${sixes}</b>\n\n` +
+      `⚾  <b>BOWLING CAREER</b>\n` +
+      `Wickets: <b>${wkts}</b>   ·   Overs: <b>${ovStr}</b>\n` +
+      `Econ: <b>${econ}</b>   ·   Avg: <b>${bwlAvg}</b>`;
+
     return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML", text });
   }
 
-  // Full Club Career Summary: /career
   const played = (user.wins || 0) + (user.losses || 0);
   const winPct = played ? Math.round((user.wins / played) * 100) : 0;
   const totRuns = cards.reduce((s, c) => s + (c.runs || 0), 0);
   const totWkts = cards.reduce((s, c) => s + (c.wickets || 0), 0);
+  const tot4s = cards.reduce((s, c) => s + (c.fours || 0), 0);
+  const tot6s = cards.reduce((s, c) => s + (c.sixes || 0), 0);
+
   const topBat = [...cards].sort((a, b) => (b.runs || 0) - (a.runs || 0))[0];
   const topBwl = [...cards].sort((a, b) => (b.wickets || 0) - (a.wickets || 0))[0];
   const topPotm = [...cards].sort((a, b) => (b.potm || 0) - (a.potm || 0))[0];
 
+  const batSr = topBat?.balls_faced ? ` · SR ${Math.round((topBat.runs / topBat.balls_faced) * 100)}` : "";
+  const bwlEc = topBwl?.balls_bowled ? ` · Econ ${((topBwl.runs_conceded / topBwl.balls_bowled) * 6).toFixed(2)}` : "";
+
   const text =
-    `📈 <b>CLUB CAREER  ·  ${esc(user.club_name.toUpperCase())}</b>\n\n` +
-    `<blockquote>🏆 <b>Record:</b> ${user.wins}W – ${user.losses}L  (${winPct}% Win Rate)\n` +
-    `🏏 <b>Total Runs:</b> ${totRuns}   ·   ⚾ <b>Total Wickets:</b> ${totWkts}\n\n` +
-    `👑 <b>Top Scorer:</b> ${topBat?.runs ? `${esc(topBat.card.name)} (${topBat.runs}r)` : "None yet"}\n` +
-    `🎯 <b>Top Wicket-Taker:</b> ${topBwl?.wickets ? `${esc(topBwl.card.name)} (${topBwl.wickets}w)` : "None yet"}\n` +
-    `🏅 <b>Most POTMs:</b> ${topPotm?.potm ? `${esc(topPotm.card.name)} (${topPotm.potm}x)` : "None yet"}</blockquote>\n\n` +
-    `<i>Tip: Type <code>/career playername</code> for individual player stats.</i>`;
+    `📈  <b>CLUB CAREER  ·  ${esc(user.club_name.toUpperCase())}</b>\n\n` +
+    `🏆  <b>Record:</b>  ${user.wins}W – ${user.losses}L  (${winPct}% Win Rate)\n` +
+    `🏏  <b>Total Runs:</b>  ${totRuns}   ·   <b>Boundaries:</b>  ${tot4s}×4  /  ${tot6s}×6\n` +
+    `⚾  <b>Total Wickets:</b>  ${totWkts}\n\n` +
+    `👑  <b>Top Scorer:</b>  ${topBat?.runs ? `${esc(topBat.card.name)} (${topBat.runs}r${batSr})` : "None yet"}\n` +
+    `🎯  <b>Top Bowler:</b>  ${topBwl?.wickets ? `${esc(topBwl.card.name)} (${topBwl.wickets}w${bwlEc})` : "None yet"}\n` +
+    `🏅  <b>Most POTMs:</b>  ${topPotm?.potm ? `${esc(topPotm.card.name)} (${topPotm.potm}×)` : "None yet"}\n\n` +
+    `<i>Tip: Type <code>/clubstats playername</code> for full player Avg, SR, 4s/6s &amp; Econ.</i>`;
 
   return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML", text });
-                                }
-
+        }
+      
