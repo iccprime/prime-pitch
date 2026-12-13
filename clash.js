@@ -2,7 +2,7 @@ import { PLAYERS, esc, randId, tg, cardPngUrl, sendCardPhoto, recordWin } from "
 import { CATS, HILO_PLAYERS, fetchPlayerPhoto } from "./hilo.js";
 import { RIVALRIES, CLASH_TRIVIA } from "./clash_data.js";
 
-const BALL_MS = 15000;
+const BALL_MS = 10000;
 const TOTAL_BALLS = 10;
 
 export const CLASH_TABLE_SQL = `CREATE TABLE IF NOT EXISTS clash_games (
@@ -60,10 +60,10 @@ function lobbyText(s) {
     `<b>${esc(s.nameA)}</b>  vs  <b>${esc(s.nameB)}</b>\n\n` +
     `<b>${esc(s.nameA)} (${Object.keys(s.teamA).length})</b>\n<blockquote>${listA}</blockquote>\n\n` +
     `<b>${esc(s.nameB)} (${Object.keys(s.teamB).length})</b>\n<blockquote>${listB}</blockquote>\n\n` +
-    `📊 <b>HOW SCORING WORKS</b>\n` +
-    `• Team Runs: <b>+4 / +6 / +8</b> per ball won\n` +
-    `• Your /ptable: <b>+5 pts</b> every right pick (live)\n` +
-    `• Match Win: <b>+30 pts</b>  ·  MVP: <b>+20 pts</b>`
+        `📊 <b>HOW SCORING WORKS</b>\n` +
+    `• ⚡ Fastest Right: <b>+6 Runs (SIX)</b>\n` +
+    `• 🏏 Other Right Picks: <b>+4 Runs (FOUR)</b>\n` +
+    `• ⏱️ <b>10s timer</b> — auto-reveals when everyone locks!`
   );
 }
 
@@ -242,14 +242,14 @@ async function sendBall(env, origin, chatId, s, reuseExisting = false) {
     if (q.opts[i + 1]) row.push({ text: q.opts[i + 1], callback_data: `cl:v:${s.id}:${s.ball}:${i + 1}` });
     btnRows.push(row);
   }
-  btnRows.push([{ text: "🔓 Reveal Ball (15s)", callback_data: `cl:r:${s.id}:${s.ball}` }]);
+    btnRows.push([{ text: "🔓 Reveal Ball (10s)", callback_data: `cl:r:${s.id}:${s.ball}` }]);
 
   const png = cardPngUrl(origin, `/img/clash?chat=${encodeURIComponent(chatId)}&b=${s.ball}&t=${now}`);
   const caption =
-    `${phase.emoji} <b>BALL ${s.ball}/${TOTAL_BALLS}  •  ${phase.name}</b>\n\n` +
-    `<b>${esc(s.nameA)}</b>  ${s.scoreA}  —  ${s.scoreB}  <b>${esc(s.nameB)}</b>\n\n` +
-    `🎯 Tap below to lock your pick!\n` +
-    `<i>(+${phase.runs} Team Runs  ·  +5 /ptable pts per right pick)</i>`;
+    `${phase.emoji} <b>BALL ${s.ball}/${TOTAL_BALLS}</b>  •  <b>${phase.name}</b>\n\n` +
+    `<b>${esc(s.nameA)}</b>  <code>${s.scoreA}</code>  —  <code>${s.scoreB}</code>  <b>${esc(s.nameB)}</b>\n\n` +
+    `🎯 <i>Tap below to lock (auto-reveals once all players lock)</i>\n` +
+    `<i>⚡ Fastest = 6 Runs  ·  🏏 Right = 4 Runs</i>`;
 
   const fallback = `${caption}\n\n<b>${esc(q.plainQ || q.plainPath || `${q.p1} vs ${q.p2}`)}</b>`;
   const sent = await sendCardPhoto(env, chatId, png, caption, { inline_keyboard: btnRows }, fallback, null, true);
@@ -347,82 +347,49 @@ export async function handleClashCallback(env, origin, cb) {
     return sendBall(env, origin, chatId, s);
   }
 
-  if (action === "v") {
-    const bNum = parseInt(parts[3], 10);
-    const pick = parseInt(parts[4], 10);
-    if (s.phase !== "live" || s.ball !== bNum || !s.cur) return toast("Ball already closed!", true);
-    const side = s.teamA[uid] ? "A" : s.teamB[uid] ? "B" : null;
-    if (!side) return toast("⛔ You're not in this match! Wait for next /clash.", true);
-    if (s.cur.votes[uid]) return toast("🔒 Vote already locked!", true);
-
-    s.cur.votes[uid] = { side, name, pick, ts: Date.now() };
-    await env.DB.prepare("UPDATE clash_games SET state_json = ?, updated_at = ? WHERE chat_id = ? AND match_id = ?")
-      .bind(JSON.stringify(s), Date.now(), chatId, matchId).run();
-    return toast(`🔒 Locked: ${s.cur.opts[pick]}`);
-  }
-
-  if (action === "r") {
-    const bNum = parseInt(parts[3], 10);
-    if (s.phase !== "live" || s.ball !== bNum || !s.cur) return toast("Already revealed!", true);
-    const elapsed = Date.now() - s.cur.started;
-    if (elapsed < BALL_MS) return toast(`⏳ Reveal unlocks in ${Math.ceil((BALL_MS - elapsed) / 1000)}s!`, true);
-
-    // Atomic lock prevents 2 people tapping Reveal at the same time from spawning duplicate balls
+    const resolveBall = async (auto = false) => {
     const phase = phaseInfo(s.ball);
     const q = s.cur;
     s.cur = null;
     const lock = await env.DB.prepare("UPDATE clash_games SET state_json = ?, updated_at = ? WHERE chat_id = ? AND match_id = ? AND updated_at = ?")
       .bind(JSON.stringify(s), Date.now(), chatId, matchId, row.updated_at).run();
-    if (!lock.meta || lock.meta.changes !== 1) return toast("Already revealing...");
+    if (!lock.meta || lock.meta.changes !== 1) return;
 
-    await toast("Revealing ball!");
-    let cA = 0, cB = 0;
     const right = [];
-
     for (const [id, v] of Object.entries(q.votes)) {
-      if (v.pick === q.ans) {
-        if (v.side === "A") cA++; else cB++;
-        right.push({ id, ...v });
-        s.mvp[id] = { name: v.name, pts: (s.mvp[id]?.pts || 0) + 1 };
-        await recordWin(env, chatId, id, v.name, 5, Math.max(500, v.ts - q.started), 1, "clash");
-      }
+      if (v.pick === q.ans) right.push({ id, ...v });
     }
     right.sort((a, b) => a.ts - b.ts);
-    let fastLine = "";
-    if (right.length) {
-      const f = right[0];
-      s.mvp[f.id].pts += 2;
-      fastLine = `\n⚡ Fastest: <b>${esc(f.name)}</b> (+2 MVP)`;
+
+    let addA = 0, addB = 0;
+    const lines = [];
+    for (let i = 0; i < right.length; i++) {
+      const w = right[i];
+      const runs = i === 0 ? 6 : 4;
+      const sec = ((Math.max(100, w.ts - q.started)) / 1000).toFixed(1);
+      if (w.side === "A") addA += runs; else addB += runs;
+      s.mvp[w.id] = { name: w.name, side: w.side, pts: (s.mvp[w.id]?.pts || 0) + runs };
+      await recordWin(env, chatId, w.id, w.name, runs, Math.max(500, w.ts - q.started), 1, "clash");
+      const tag = w.side === "A" ? esc(s.nameA) : esc(s.nameB);
+      lines.push(`${i === 0 ? "⚡" : "🏏"} <b>${esc(w.name)}</b> (${tag}) — <b>+${runs} Runs</b> <i>(${sec}s)</i>`);
     }
 
-    const rateA = cA / Math.max(1, Object.keys(s.teamA).length);
-    const rateB = cB / Math.max(1, Object.keys(s.teamB).length);
-    let verdict = "▫️ Dot Ball (0 Runs)";
-    if (rateA > rateB) {
-      s.scoreA += phase.runs;
-      verdict = `🏏 <b>${esc(s.nameA)}</b> takes the ball! (+${phase.runs} Runs)`;
-    } else if (rateB > rateA) {
-      s.scoreB += phase.runs;
-      verdict = `🏏 <b>${esc(s.nameB)}</b> takes the ball! (+${phase.runs} Runs)`;
-    } else if (cA > 0 && cB > 0) {
-      const half = phase.runs / 2;
-      s.scoreA += half;
-      s.scoreB += half;
-      verdict = `🤝 Tied Ball! (+${half} Runs each)`;
-    }
+    s.scoreA += addA;
+    s.scoreB += addB;
 
-        await deleteOldMsg(env, chatId, msgId);
+    await deleteOldMsg(env, chatId, msgId);
     s.lastMsgId = null;
 
-    const winnersBlock = right.length
-      ? `\n\n<blockquote>${right.map((w, i) => `${i === 0 ? "⚡" : "✅"} <b>${esc(w.name)}</b>  +5 pts${i === 0 ? " (+2 MVP)" : ""}`).join("\n")}</blockquote>`
-      : `\n\n<i>Nobody got this ball right!</i>`;
+    const body = lines.length
+      ? `<blockquote>${lines.join("\n")}</blockquote>`
+      : `<blockquote>• <i>Dot Ball — Nobody got it right!</i></blockquote>`;
 
     const resMsg =
-      `${phase.emoji} <b>BALL ${s.ball}/${TOTAL_BALLS} RESULT</b>\n\n` +
-      `✅ Answer: <b>${esc(q.reveal)}</b>\n` +
-      `${verdict}${winnersBlock}\n\n` +
-      `📊 <b>${esc(s.nameA)}</b>  ${s.scoreA}  —  ${s.scoreB}  <b>${esc(s.nameB)}</b>`;
+      `${phase.emoji} <b>BALL ${s.ball}/${TOTAL_BALLS} RESULT</b>${auto ? "  <i>(All Locked!)</i>" : ""}\n\n` +
+      `✅ <b>Answer:</b> ${esc(q.reveal)}\n` +
+      `🏏 <b>${esc(s.nameA)}</b> <code>+${addA}</code>   |   <b>${esc(s.nameB)}</b> <code>+${addB}</code>\n\n` +
+      `${body}\n\n` +
+      `📊 <b>SCORE:</b>  <b>${esc(s.nameA)}</b> <code>${s.scoreA}</code>  —  <code>${s.scoreB}</code> <b>${esc(s.nameB)}</b>`;
 
     await tg(env, "sendMessage", { chat_id: chatId, text: resMsg, parse_mode: "HTML" });
 
@@ -433,7 +400,7 @@ export async function handleClashCallback(env, origin, cb) {
 
     await env.DB.prepare("DELETE FROM clash_games WHERE chat_id = ? AND match_id = ?").bind(chatId, matchId).run();
     const winSide = s.scoreA > s.scoreB ? "A" : s.scoreB > s.scoreA ? "B" : "TIE";
-        const winTeam = winSide === "A" ? s.teamA : winSide === "B" ? s.teamB : { ...s.teamA, ...s.teamB };
+    const winTeam = winSide === "A" ? s.teamA : winSide === "B" ? s.teamB : { ...s.teamA, ...s.teamB };
     const winPts = winSide === "TIE" ? 15 : 30;
 
     for (const [id, pName] of Object.entries(winTeam)) {
@@ -445,7 +412,8 @@ export async function handleClashCallback(env, origin, cb) {
     if (mvpList.length) {
       const [mId, mObj] = mvpList[0];
       await recordWin(env, chatId, mId, mObj.name, 20, 5000, 1, "clash");
-      mvpLine = `\n🏅 <b>Match MVP:</b> ${esc(mObj.name)} (+20 bonus pts)`;
+      const mTeam = mObj.side === "A" ? esc(s.nameA) : esc(s.nameB);
+      mvpLine = `🏅 <b>Match MVP:</b> ${esc(mObj.name)} (${mTeam}) — <b>${mObj.pts} Runs</b> (+20 bonus pts)`;
     }
 
     const headline = winSide === "TIE"
@@ -457,12 +425,42 @@ export async function handleClashCallback(env, origin, cb) {
       text:
         `🏁 <b>FULL-TIME SCORECARD</b>\n\n` +
         `${headline}\n\n` +
-        `<blockquote><b>${esc(s.nameA)}</b>  ${s.scoreA}  —  ${s.scoreB}  <b>${esc(s.nameB)}</b></blockquote>` +
+        `<blockquote><b>${esc(s.nameA)}</b>  <code>${s.scoreA}</code>  —  <code>${s.scoreB}</code>  <b>${esc(s.nameB)}</b></blockquote>\n` +
         `${mvpLine}\n\nType /clash to start a rematch!`
     });
+  };
+
+  if (action === "v") {
+    const bNum = parseInt(parts[3], 10);
+    const pick = parseInt(parts[4], 10);
+    if (s.phase !== "live" || s.ball !== bNum || !s.cur) return toast("Ball already closed!", true);
+    const side = s.teamA[uid] ? "A" : s.teamB[uid] ? "B" : null;
+    if (!side) return toast("⛔ You're not in this match! Wait for next /clash.", true);
+    if (s.cur.votes[uid]) return toast("🔒 Vote already locked!", true);
+
+    s.cur.votes[uid] = { side, name, pick, ts: Date.now() };
+    const totalPlayers = Object.keys(s.teamA).length + Object.keys(s.teamB).length;
+    const allLocked = Object.keys(s.cur.votes).length >= totalPlayers;
+
+    if (allLocked) {
+      await toast(`🔒 Locked: ${s.cur.opts[pick]} — All locked! Revealing...`);
+      return resolveBall(true);
+    }
+
+    await env.DB.prepare("UPDATE clash_games SET state_json = ?, updated_at = ? WHERE chat_id = ? AND match_id = ?")
+      .bind(JSON.stringify(s), Date.now(), chatId, matchId).run();
+    return toast(`🔒 Locked: ${s.cur.opts[pick]}`);
+  }
+
+  if (action === "r") {
+    const bNum = parseInt(parts[3], 10);
+    if (s.phase !== "live" || s.ball !== bNum || !s.cur) return toast("Already revealed!", true);
+    const elapsed = Date.now() - s.cur.started;
+    if (elapsed < BALL_MS) return toast(`⏳ Reveal unlocks in ${Math.ceil((BALL_MS - elapsed) / 1000)}s!`, true);
+    await toast("Revealing ball!");
+    return resolveBall(false);
   }
 }
-
 export async function endClash(env, chatId, name) {
   const row = await env.DB.prepare("SELECT * FROM clash_games WHERE chat_id = ?").bind(chatId).first();
   if (!row) return tg(env, "sendMessage", { chat_id: chatId, text: "No active /clash match right now!" });
