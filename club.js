@@ -84,22 +84,22 @@ async function getUserCards(env, userId) {
   return (res.results || []).map((r) => ({ ...r, card: getCardById(r.card_id, r.upgrade) })).filter((x) => x.card);
 }
 
-export async function showClubHub(env, chatId, userId, firstName, replyToId = null) {
+export async function showClubHub(env, origin, chatId, userId, firstName, replyToId = null) {
   const { user, isNew } = await ensureClubUser(env, userId, firstName);
   const cards = await getUserCards(env, userId);
   const xi = cards.filter((c) => c.xi_slot > 0);
   const avgOvr = xi.length ? Math.round(xi.reduce((s, c) => s + c.card.ovr, 0) / xi.length) : 0;
 
   const welcome = isNew
-    ? `🎉 <b>WELCOME TO CRICKET CLUB!</b>\n<i>Your free Starter XI (11 Players) &amp; 200 Pitch Coins are ready!</i>\n\n`
+    ? `🎉 <b>WELCOME TO CRICKET CLUB!</b>\n<i>Starter XI (11 Players) &amp; 200 Pitch Coins unlocked!</i>\n\n`
     : "";
 
-  const text =
-    `${welcome}👑 <b>${esc(user.club_name)}</b>\n` +
-    `<blockquote>🪙 Pitch Coins: <b>${user.coins.toLocaleString()}</b>\n` +
-    `⭐ Playing XI OVR: <b>${avgOvr}</b>  ·  Squad: <b>${cards.length}</b>\n` +
-    `🏆 Record: <b>${user.wins}W – ${user.losses}L</b></blockquote>\n\n` +
-    `<i>Use the buttons below or type /clubhelp for all commands.</i>`;
+  const caption =
+    `${welcome}👑  <b>${esc(user.club_name.toUpperCase())}</b>\n\n` +
+    `<blockquote>🪙  <b>Pitch Coins:</b>  <code>${user.coins.toLocaleString()}</code>\n` +
+    `⭐  <b>Playing XI OVR:</b>  <code>${avgOvr}</code>   ·   <b>Squad:</b>  <code>${cards.length}</code>\n` +
+    `🏆  <b>Record:</b>  <code>${user.wins}W – ${user.losses}L</code></blockquote>\n\n` +
+    `<i>Select an action below or tap Commands:</i>`;
 
   const kb = {
     inline_keyboard: [
@@ -118,7 +118,8 @@ export async function showClubHub(env, chatId, userId, firstName, replyToId = nu
     ]
   };
 
-  return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML", text, reply_markup: kb });
+  const png = cardPngUrl(origin, `/img/clubhub?user=${encodeURIComponent(userId)}&t=${Date.now()}`);
+  return sendCardPhoto(env, chatId, png, caption, kb, caption, replyToId);
 }
 
 export async function claimDaily(env, chatId, userId, firstName, replyToId = null) {
@@ -503,3 +504,78 @@ export async function renderClubXiSvg(env, userId) {
   ${cardsSvg}
 </svg>`;
     }
+async function fetchTgPfpDataUri(env, userId) {
+  try {
+    const p = await tg(env, "getUserProfilePhotos", { user_id: Number(userId), limit: 1 });
+    const sizes = p?.result?.photos?.[0];
+    if (!sizes || !sizes.length) return "";
+    const fileId = sizes[sizes.length - 1].file_id;
+    const f = await tg(env, "getFile", { file_id: fileId });
+    const fp = f?.result?.file_path;
+    if (!fp) return "";
+    const r = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${fp}`);
+    if (!r.ok) return "";
+    const buf = new Uint8Array(await r.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 0x8000) {
+      bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    }
+    return `data:image/jpeg;base64,${btoa(bin)}`;
+  } catch {
+    return "";
+  }
+}
+
+export async function renderClubHubSvg(env, userId) {
+  const u = await env.DB.prepare("SELECT * FROM club_users WHERE user_id = ?").bind(userId).first();
+  const cards = await getUserCards(env, userId);
+  const xi = cards.filter((c) => c.xi_slot > 0).sort((a, b) => b.card.ovr - a.card.ovr);
+  const avg = xi.length ? Math.round(xi.reduce((s, c) => s + c.card.ovr, 0) / xi.length) : 0;
+  const star = xi[0]?.card;
+  const clubName = (u?.club_name || "MY CLUB").toUpperCase();
+  const init = clubName.split(/\s+/).map((x) => x[0]).slice(0, 2).join("");
+  const pfp = await fetchTgPfpDataUri(env, userId);
+  const w = 800, h = 440;
+
+  const crest = pfp
+    ? `<clipPath id="pfp"><circle cx="130" cy="175" r="78"/></clipPath>
+       <image href="${pfp}" x="52" y="97" width="156" height="156" clip-path="url(#pfp)" preserveAspectRatio="xMidYMid slice"/>
+       <circle cx="130" cy="175" r="81" fill="none" stroke="#D4AF37" stroke-width="3.5"/>`
+    : `<circle cx="130" cy="175" r="78" fill="#14161F" stroke="#D4AF37" stroke-width="3.5"/>
+       <text x="130" y="198" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="56" font-weight="900" text-anchor="middle">${esc(init)}</text>`;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#141722"/><stop offset="100%" stop-color="#07080C"/></linearGradient>
+    <radialGradient id="gl" cx="18%" cy="38%" r="55%"><stop offset="0%" stop-color="#D4AF37" stop-opacity="0.22"/><stop offset="100%" stop-color="#07080C" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="${w}" height="${h}" fill="url(#bg)"/>
+  <rect width="${w}" height="${h}" fill="url(#gl)"/>
+  <rect x="20" y="20" width="760" height="400" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.38" stroke-width="1.5"/>
+
+  <text x="52" y="64" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing="4">PRIME PITCH  ·  CRICKET CLUB</text>
+  <text x="748" y="64" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="800" letter-spacing="2" text-anchor="end">EST. FRANCHISE</text>
+
+  ${crest}
+
+  <text x="242" y="152" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="40" font-weight="900">${esc(clubName.slice(0, 18))}</text>
+  <text x="244" y="186" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" letter-spacing="2">STAR PLAYER: ${esc((star?.name || "NONE").toUpperCase())} (${star?.ovr || 0})</text>
+  <text x="244" y="218" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="700">PITCH COINS: ${(u?.coins || 0).toLocaleString()}   ·   SQUAD: ${cards.length} PLAYERS</text>
+
+  <line x1="52" y1="286" x2="748" y2="286" stroke="#D4AF37" stroke-opacity="0.25" stroke-width="1"/>
+
+  <rect x="52" y="308" width="215" height="86" rx="12" fill="#12141E" stroke="#D4AF37" stroke-opacity="0.25"/>
+  <text x="159" y="336" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800" letter-spacing="2" text-anchor="middle">PLAYING XI OVR</text>
+  <text x="159" y="376" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="34" font-weight="900" text-anchor="middle">${avg}</text>
+
+  <rect x="292" y="308" width="215" height="86" rx="12" fill="#12141E" stroke="#D4AF37" stroke-opacity="0.25"/>
+  <text x="399" y="336" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800" letter-spacing="2" text-anchor="middle">CLUB RECORD</text>
+  <text x="399" y="376" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="32" font-weight="900" text-anchor="middle">${u?.wins || 0}W - ${u?.losses || 0}L</text>
+
+  <rect x="532" y="308" width="216" height="86" rx="12" fill="#12141E" stroke="#D4AF37" stroke-opacity="0.25"/>
+  <text x="640" y="336" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800" letter-spacing="2" text-anchor="middle">DAILY STREAK</text>
+  <text x="640" y="376" fill="#34D399" font-family="Arial,Helvetica,sans-serif" font-size="32" font-weight="900" text-anchor="middle">DAY ${u?.daily_streak || 0}/7</text>
+</svg>`;
+}
+
