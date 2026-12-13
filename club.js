@@ -420,4 +420,58 @@ export async function renderClubCardSvg(cid) {
   <rect width="${w}" height="${h}" fill="url(#gl)"/>
   <rect x="20" y="20" width="560" height="760" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.32" stroke-width="1.5"/>
 
-  <text x="52" y="95" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="68" font-weigh
+    <text x="52" y="95" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="68" font-weight="900">${card.ovr}</text>
+  <text x="54" y="128" fill="#E2E8F0" font-family="Arial,Helvetica,sans-serif" font-size="20" font-weight="800" letter-spacing="2">${card.role}  ·  ${card.nat}</text>
+  <text x="548" y="72" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" letter-spacing="3" text-anchor="end">${rm.name}</text>
+  <text x="548" y="98" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="700" letter-spacing="2" text-anchor="end">${esc(card.edition)}</text>
+
+  ${portrait}
+
+  <text x="300" y="560" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="900" text-anchor="middle">${esc(card.name.toUpperCase())}</text>
+  <line x1="60" y1="590" x2="540" y2="590" stroke="#D4AF37" stroke-opacity="0.3" stroke-width="1"/>
+
+  <text x="125" y="645" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">BAT</text>
+  <text x="125" y="695" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.bat}</text>
+
+  <text x="300" y="645" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">BWL</text>
+  <text x="300" y="695" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.bwl}</text>
+
+  <text x="475" y="645" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">CLUTCH</text>
+  <text x="475" y="695" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.clutch}</text>
+</svg>`;
+}
+
+export async function renderClubXiSvg(env, userId) {
+  const u = await env.DB.prepare("SELECT club_name, coins FROM club_users WHERE user_id = ?").bind(userId).first();
+  const cards = await getUserCards(env, userId);
+  const xi = cards.filter((c) => c.xi_slot > 0).sort((a, b) => a.xi_slot - b.xi_slot);
+  const avg = xi.length ? Math.round(xi.reduce((s, c) => s + c.card.ovr, 0) / xi.length) : 0;
+  const w = 800, h = 760;
+
+  const rowsSvg = xi.map((x, i) => {
+    const col = i < 6 ? 0 : 1;
+    const row = i < 6 ? i : i - 6;
+    const bx = col === 0 ? 44 : 416;
+    const by = 165 + row * 92;
+    const rm = RARITY_META[x.card.rarity];
+    return `
+      <rect x="${bx}" y="${by}" width="340" height="76" rx="10" fill="#14161F" stroke="${rm.color}" stroke-opacity="0.35" stroke-width="1.2"/>
+      <text x="${bx + 18}" y="${by + 46}" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="900">${x.card.ovr}</text>
+      <text x="${bx + 66}" y="${by + 33}" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="800">${x.xi_slot}. ${esc(x.card.name.slice(0, 18))}</text>
+      <text x="${bx + 66}" y="${by + 57}" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="700">${x.card.role}  ·  BAT ${x.card.bat}  ·  BWL ${x.card.bwl}  ·  CLT ${x.card.clutch}</text>`;
+  }).join("");
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#12141C"/><stop offset="100%" stop-color="#08090D"/></linearGradient>
+  </defs>
+  <rect width="${w}" height="${h}" fill="url(#bg)"/>
+  <rect x="20" y="20" width="760" height="720" rx="16" fill="none" stroke="#D4AF37" stroke-opacity="0.3" stroke-width="1.5"/>
+  <text x="44" y="68" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing="3">CRICKET CLUB  ·  PLAYING XI</text>
+  <text x="44" y="114" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="36" font-weight="900">${esc(u?.club_name || "MY CLUB")}</text>
+  <text x="756" y="106" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="900" text-anchor="end">OVR ${avg}</text>
+  <line x1="44" y1="138" x2="756" y2="138" stroke="#D4AF37" stroke-opacity="0.25" stroke-width="1"/>
+  ${rowsSvg}
+</svg>`;
+}
