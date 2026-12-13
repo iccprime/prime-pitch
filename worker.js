@@ -3,9 +3,7 @@ import { renderJourneySvg } from "./cards.js";
 import { renderProfileCardSvg, renderRankingsCardSvg, buildRankingsCaption, rankingsKeyboard } from "./stats_ui.js";
 import { startHilo, handleHiloCallback, endHilo, renderHiloSvg, HILO_TABLE_SQL } from "./hilo.js";
 import { startClash, nextClashBall, handleClashCallback, endClash, renderClashSvg, CLASH_TABLE_SQL, CLASH_HIST_SQL } from "./clash.js";
-import { CLUB_SQLS, showClubHub, claimDaily, runScout, showXiCard, showBench, autoSetXi, renameClub, clubHelpText, handleClubCallback, renderClubCardSvg, renderClubXiSvg } from "./club.js";
-
-
+import { CLUB_SQLS, showClubHub, claimDaily, runScout, showXiCard, showBench, autoSetXi, renameClub, clubHelpText, handleClubCallback, renderClubCardSvg, renderClubXiSvg, renderClubHubSvg } from "./club.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 
@@ -208,13 +206,13 @@ async function handleMessage(env, origin, msg) {
     return endClash(env, chatId, name);
   }
   if (cmd === "/nextball") return nextClashBall(env, origin, chatId);
-    if (cmd === "/club") return showClubHub(env, chatId, userId, name, msg.message_id);
+        if (cmd === "/club") return showClubHub(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/daily") return claimDaily(env, chatId, userId, name, msg.message_id);
   if (cmd === "/scout") return runScout(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/xi") return showXiCard(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/bench") return showBench(env, chatId, userId, name, msg.message_id);
   if (cmd === "/autoset") { await autoSetXi(env, chatId, userId, name); return showXiCard(env, origin, chatId, userId, name, msg.message_id); }
-  if (cmd === "/rename") return renameClub(env, chatId, userId, name, text.slice(7), msg.message_id);
+    if (cmd === "/rename") return renameClub(env, chatId, userId, name, text.replace(/^\/rename(?:@\S+)?\s*/i, ""), msg.message_id);
   if (cmd === "/clubhelp") return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: msg.message_id, parse_mode: "HTML", text: clubHelpText() });
   if (cmd === "/pcard") {
     const target = msg.reply_to_message?.from && !msg.reply_to_message.from.is_bot ? msg.reply_to_message.from : msg.from;
@@ -368,6 +366,11 @@ export default {
         const svg = await renderClubXiSvg(env, url.searchParams.get("user") || "");
         return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
                                 }
+            if (url.pathname === "/img/clubhub") {
+        const svg = await renderClubHubSvg(env, url.searchParams.get("user") || "");
+        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+    }
+    
          if (url.pathname === "/img/profile") {
         const svg = await renderProfileCardSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
         return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
