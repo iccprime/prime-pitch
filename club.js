@@ -668,3 +668,53 @@ export async function renderClubHubSvg(env, userId) {
 </svg>`;
 }
 
+export async function showClubCareer(env, chatId, userId, firstName, query = "", replyToId = null) {
+  const { user } = await ensureClubUser(env, userId, firstName);
+  const cards = await getUserCards(env, userId);
+  const q = String(query || "").trim().toLowerCase();
+
+  // Individual Player Career Lookup: /career <name>
+  if (q) {
+    const match = cards.find((c) => c.card.name.toLowerCase().includes(q));
+    if (!match) {
+      return tg(env, "sendMessage", {
+        chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML",
+        text: `❌ No player matching <b>${esc(query)}</b> found in <b>${esc(user.club_name)}</b>.`
+      });
+    }
+    const p = match.card;
+    const status = match.xi_slot > 0 ? `Playing XI (#${match.xi_slot})` : "Bench Reserve";
+    const upg = match.upgrade ? ` (+${match.upgrade})` : "";
+    const text =
+      `📊 <b>PLAYER CAREER  ·  ${esc(p.name.toUpperCase())}</b>\n` +
+      `<i>${esc(user.club_name)}  ·  ${status}</i>\n\n` +
+      `<blockquote>⭐ <b>OVR:</b> ${p.ovr}${upg}  (${p.role} · ${p.nat})\n` +
+      `🏏 <b>BAT:</b> ${p.bat}  |  ⚾ <b>BWL:</b> ${p.bwl}  |  🔥 <b>CLT:</b> ${p.clutch}\n\n` +
+      `🏟️ <b>Matches:</b> ${match.matches || 0}\n` +
+      `🏏 <b>Career Runs:</b> ${match.runs || 0}\n` +
+      `⚾ <b>Career Wickets:</b> ${match.wickets || 0}\n` +
+      `🏅 <b>POTM Awards:</b> ${match.potm || 0}</blockquote>`;
+    return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML", text });
+  }
+
+  // Full Club Career Summary: /career
+  const played = (user.wins || 0) + (user.losses || 0);
+  const winPct = played ? Math.round((user.wins / played) * 100) : 0;
+  const totRuns = cards.reduce((s, c) => s + (c.runs || 0), 0);
+  const totWkts = cards.reduce((s, c) => s + (c.wickets || 0), 0);
+  const topBat = [...cards].sort((a, b) => (b.runs || 0) - (a.runs || 0))[0];
+  const topBwl = [...cards].sort((a, b) => (b.wickets || 0) - (a.wickets || 0))[0];
+  const topPotm = [...cards].sort((a, b) => (b.potm || 0) - (a.potm || 0))[0];
+
+  const text =
+    `📈 <b>CLUB CAREER  ·  ${esc(user.club_name.toUpperCase())}</b>\n\n` +
+    `<blockquote>🏆 <b>Record:</b> ${user.wins}W – ${user.losses}L  (${winPct}% Win Rate)\n` +
+    `🏏 <b>Total Runs:</b> ${totRuns}   ·   ⚾ <b>Total Wickets:</b> ${totWkts}\n\n` +
+    `👑 <b>Top Scorer:</b> ${topBat?.runs ? `${esc(topBat.card.name)} (${topBat.runs}r)` : "None yet"}\n` +
+    `🎯 <b>Top Wicket-Taker:</b> ${topBwl?.wickets ? `${esc(topBwl.card.name)} (${topBwl.wickets}w)` : "None yet"}\n` +
+    `🏅 <b>Most POTMs:</b> ${topPotm?.potm ? `${esc(topPotm.card.name)} (${topPotm.potm}x)` : "None yet"}</blockquote>\n\n` +
+    `<i>Tip: Type <code>/career playername</code> for individual player stats.</i>`;
+
+  return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML", text });
+                                }
+
