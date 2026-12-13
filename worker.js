@@ -3,6 +3,8 @@ import { renderJourneySvg } from "./cards.js";
 import { renderProfileCardSvg, renderRankingsCardSvg, buildRankingsCaption, rankingsKeyboard } from "./stats_ui.js";
 import { startHilo, handleHiloCallback, endHilo, renderHiloSvg, HILO_TABLE_SQL } from "./hilo.js";
 import { startClash, nextClashBall, handleClashCallback, endClash, renderClashSvg, CLASH_TABLE_SQL, CLASH_HIST_SQL } from "./clash.js";
+import { CLUB_SQLS, showClubHub, claimDaily, runScout, showXiCard, showBench, autoSetXi, renameClub, clubHelpText, handleClubCallback, renderClubCardSvg, renderClubXiSvg } from "./club.js";
+
 
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
@@ -124,7 +126,8 @@ async function handleSetup(env, origin) {
     env.DB.prepare(CLASH_TABLE_SQL),
     env.DB.prepare(CLASH_HIST_SQL),
     env.DB.prepare(CLASH_HIST_SQL),
-    env.DB.prepare(MODE_STATS_SQL)
+    env.DB.prepare(MODE_STATS_SQL),
+...CLUB_SQLS.map((q) => env.DB.prepare(q))
   ]);
 
   const wh = await tg(env, "setWebhook", { url: `${origin}/webhook`, allowed_updates: ["message", "callback_query"] });
@@ -205,6 +208,14 @@ async function handleMessage(env, origin, msg) {
     return endClash(env, chatId, name);
   }
   if (cmd === "/nextball") return nextClashBall(env, origin, chatId);
+    if (cmd === "/club") return showClubHub(env, chatId, userId, name, msg.message_id);
+  if (cmd === "/daily") return claimDaily(env, chatId, userId, name, msg.message_id);
+  if (cmd === "/scout") return runScout(env, origin, chatId, userId, name, msg.message_id);
+  if (cmd === "/xi") return showXiCard(env, origin, chatId, userId, name, msg.message_id);
+  if (cmd === "/bench") return showBench(env, chatId, userId, name, msg.message_id);
+  if (cmd === "/autoset") { await autoSetXi(env, chatId, userId, name); return showXiCard(env, origin, chatId, userId, name, msg.message_id); }
+  if (cmd === "/rename") return renameClub(env, chatId, userId, name, text.slice(7), msg.message_id);
+  if (cmd === "/clubhelp") return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: msg.message_id, parse_mode: "HTML", text: clubHelpText() });
   if (cmd === "/pcard") {
     const target = msg.reply_to_message?.from && !msg.reply_to_message.from.is_bot ? msg.reply_to_message.from : msg.from;
     const tId = String(target.id);
@@ -267,6 +278,7 @@ async function handleCallback(env, origin, cb) {
   const data = cb.data || "";
   if (data.startsWith("hl:")) return handleHiloCallback(env, origin, cb);
     if (data.startsWith("cl:")) return handleClashCallback(env, origin, cb);
+    if (data.startsWith("cb:")) return handleClubCallback(env, origin, cb);
   const chatId = String(cb.message.chat.id);
   const msgId = cb.message.message_id;
   const toast = (text, alert = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: alert });
@@ -347,7 +359,15 @@ export default {
           if (url.pathname === "/img/clash") {
       const svg = await renderClashSvg(env, url.searchParams.get("chat") || "");
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
-              }
+          }
+                    if (url.pathname === "/img/clubcard") {
+        const svg = await renderClubCardSvg(url.searchParams.get("cid") || "");
+        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+      }
+      if (url.pathname === "/img/clubxi") {
+        const svg = await renderClubXiSvg(env, url.searchParams.get("user") || "");
+        return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+                                }
          if (url.pathname === "/img/profile") {
         const svg = await renderProfileCardSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
         return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
