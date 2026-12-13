@@ -1,4 +1,15 @@
 // Format: [id, name, nat, role(BAT/WK/AR/BWL), style, bat, bwl, clutch, rarity(C/R/E/I/M), edition]
+import { POOL_LEGENDS } from "./pool_legends.js";
+import { POOL_IPL_HEROES } from "./pool_ipl_heroes.js";
+import { POOL_IND_DOMESTIC } from "./pool_ind_domestic.js";
+import { POOL_AUS_ENG } from "./pool_aus_eng.js";
+import { POOL_SA_NZ } from "./pool_sa_nz.js";
+import { POOL_ASIA } from "./pool_asia.js";
+import { POOL_WI_ASSOC } from "./pool_wi_assoc.js";
+import { POOL_WOMEN } from "./pool_women.js";
+import { POOL_PRIMES } from "./pool_primes.js";
+import { POOL_RISING } from "./pool_rising.js";
+
 export const RARITY_META = {
   C: { name: "COMMON", color: "#94A3B8", sell: 25, weight: 58 },
   R: { name: "RARE", color: "#38BDF8", sell: 65, weight: 27 },
@@ -8,6 +19,16 @@ export const RARITY_META = {
 };
 
 export const CLUB_POOL = [
+    ...POOL_LEGENDS,
+  ...POOL_IPL_HEROES,
+  ...POOL_IND_DOMESTIC,
+  ...POOL_AUS_ENG,
+  ...POOL_SA_NZ,
+  ...POOL_ASIA,
+  ...POOL_WI_ASSOC,
+  ...POOL_WOMEN,
+  ...POOL_PRIMES,
+  ...POOL_RISING,
   // MYTHIC (95-99)
   ["m_vk16", "Virat Kohli", "IND", "BAT", "RHB", 99, 25, 98, "M", "2016 IPL PRIME"],
   ["m_jb24", "Jasprit Bumrah", "IND", "BWL", "PACE", 22, 99, 98, "M", "2024 WC ICON"],
