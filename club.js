@@ -1,5 +1,4 @@
 import { esc, tg, cardPngUrl, sendCardPhoto } from "./data.js";
-import { fetchPlayerPhoto } from "./hilo.js";
 import { CLUB_POOL, RARITY_META, getCardById, pickRandomCard, unpackCard } from "./club_pool.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -396,49 +395,121 @@ export async function handleClubCallback(env, origin, cb) {
     });
   }
 }
+const IPL_KITS = [
+  { key: /\bCSK\b/i, code: "CSK", main: "#F9CD05", sec: "#005BA9", acc: "#1D4ED8" },
+  { key: /\bMI\b/i, code: "MI", main: "#004BA0", sec: "#D1AB3E", acc: "#00357A" },
+  { key: /\bRCB\b/i, code: "RCB", main: "#C8102E", sec: "#111827", acc: "#D4AF37" },
+  { key: /\bKKR\b/i, code: "KKR", main: "#3A225D", sec: "#D4AF37", acc: "#251440" },
+  { key: /\bRR\b/i, code: "RR", main: "#EA1A85", sec: "#004BA0", acc: "#B80D63" },
+  { key: /\bSRH\b/i, code: "SRH", main: "#F26522", sec: "#111111", acc: "#C2410C" },
+  { key: /\bDC\b/i, code: "DC", main: "#17479E", sec: "#EF1B23", acc: "#0F2F6B" },
+  { key: /\bPBKS|KXIP\b/i, code: "PBKS", main: "#DD1F2D", sec: "#D4AF37", acc: "#991B1B" },
+  { key: /\bGT\b/i, code: "GT", main: "#1B2133", sec: "#D4AF37", acc: "#0F172A" },
+  { key: /\bLSG\b/i, code: "LSG", main: "#0057E2", sec: "#F97316", acc: "#003C9E" }
+];
+
+const NAT_KITS = {
+  IND: { main: "#1D4ED8", sec: "#F97316", acc: "#1E3A8A" },
+  AUS: { main: "#FACC15", sec: "#15803D", acc: "#CA8A04" },
+  ENG: { main: "#0EA5E9", sec: "#EF4444", acc: "#0369A1" },
+  SA:  { main: "#15803D", sec: "#FACC15", acc: "#14532D" },
+  NZ:  { main: "#18181B", sec: "#E2E8F0", acc: "#09090B" },
+  PAK: { main: "#16A34A", sec: "#86EFAC", acc: "#14532D" },
+  WI:  { main: "#7F1D1D", sec: "#FACC15", acc: "#450A0A" },
+  SL:  { main: "#1E3A8A", sec: "#FACC15", acc: "#172554" },
+  AFG: { main: "#2563EB", sec: "#EF4444", acc: "#1E40AF" },
+  BAN: { main: "#047857", sec: "#EF4444", acc: "#064E3B" },
+  IRE: { main: "#22C55E", sec: "#1E3A8A", acc: "#15803D" },
+  ZIM: { main: "#DC2626", sec: "#FACC15", acc: "#991B1B" },
+  NED: { main: "#F97316", sec: "#1E3A8A", acc: "#C2410C" },
+  SCO: { main: "#4C1D95", sec: "#EC4899", acc: "#2E1065" },
+  USA: { main: "#1E3A8A", sec: "#EF4444", acc: "#172554" },
+  NEP: { main: "#1D4ED8", sec: "#DC2626", acc: "#1E3A8A" }
+};
+
+function getKitTheme(card) {
+  const ed = String(card.edition || "");
+  for (const k of IPL_KITS) {
+    if (k.key.test(ed)) return k;
+  }
+  const n = NAT_KITS[card.nat] || { main: "#334155", sec: "#D4AF37", acc: "#1E293B" };
+  return { code: card.nat, ...n };
+}
+
+function jerseySilhouetteSvg(card, idPrefix) {
+  const kit = getKitTheme(card);
+  return `
+    <defs>
+      <linearGradient id="${idPrefix}_j" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="${kit.main}"/>
+        <stop offset="100%" stop-color="${kit.acc}"/>
+      </linearGradient>
+      <linearGradient id="${idPrefix}_h" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#2A2E3D"/>
+        <stop offset="100%" stop-color="#131620"/>
+      </linearGradient>
+    </defs>
+    <path d="M270 250 L330 250 L336 296 L264 296 Z" fill="#181B26"/>
+    <ellipse cx="300" cy="208" rx="46" ry="56" fill="url(#${idPrefix}_h)" stroke="${kit.sec}" stroke-opacity="0.35" stroke-width="2"/>
+    <path d="M120 560 L142 356 C152 312 198 292 264 286 L300 318 L336 286 C402 292 448 312 458 356 L480 560 Z"
+          fill="url(#${idPrefix}_j)" stroke="${kit.sec}" stroke-opacity="0.55" stroke-width="2.5"/>
+    <path d="M142 356 C152 312 198 292 248 287 L218 395 L136 410 Z" fill="${kit.sec}" fill-opacity="0.22"/>
+    <path d="M458 356 C448 312 402 292 352 287 L382 395 L464 410 Z" fill="${kit.sec}" fill-opacity="0.22"/>
+    <path d="M262 286 L300 328 L338 286 L326 284 L300 312 L274 284 Z" fill="${kit.sec}"/>
+    <path d="M180 455 L430 390 L438 416 L174 482 Z" fill="${kit.sec}" fill-opacity="0.18"/>
+    <text x="300" y="395" fill="#FFFFFF" fill-opacity="0.92" font-family="Arial,Helvetica,sans-serif"
+          font-size="40" font-weight="900" letter-spacing="6" text-anchor="middle">${esc(kit.code)}</text>
+    <text x="300" y="424" fill="${kit.sec}" font-family="Arial,Helvetica,sans-serif"
+          font-size="14" font-weight="800" letter-spacing="4" text-anchor="middle">${esc(card.role)}</text>
+  `;
+}
 
 export async function renderClubCardSvg(cid) {
   const card = getCardById(cid) || unpackCard(CLUB_POOL[0]);
   const rm = RARITY_META[card.rarity];
-  const img = await fetchPlayerPhoto(card.name);
-  const init = card.name.split(" ").map((x) => x[0]).slice(0, 2).join("").toUpperCase();
+  const kit = getKitTheme(card);
   const w = 600, h = 800;
-
-  const portrait = img
-    ? `<clipPath id="pc"><circle cx="300" cy="335" r="155"/></clipPath>
-       <image href="${img}" x="145" y="180" width="310" height="310" clip-path="url(#pc)" preserveAspectRatio="xMidYMin slice"/>
-       <circle cx="300" cy="335" r="157" fill="none" stroke="${rm.color}" stroke-opacity="0.65" stroke-width="3"/>`
-    : `<circle cx="300" cy="335" r="155" fill="#14161F" stroke="${rm.color}" stroke-opacity="0.5" stroke-width="3"/>
-       <text x="300" y="365" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="96" font-weight="900" text-anchor="middle">${esc(init)}</text>`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#13151E"/><stop offset="100%" stop-color="#08090D"/></linearGradient>
-    <radialGradient id="gl" cx="50%" cy="20%" r="75%"><stop offset="0%" stop-color="${rm.color}" stop-opacity="0.22"/><stop offset="100%" stop-color="#08090D" stop-opacity="0"/></radialGradient>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#141722"/><stop offset="100%" stop-color="#07080C"/></linearGradient>
+    <radialGradient id="gl" cx="50%" cy="34%" r="62%"><stop offset="0%" stop-color="${kit.main}" stop-opacity="0.34"/><stop offset="100%" stop-color="#07080C" stop-opacity="0"/></radialGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#08090D" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#08090D" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#08090D" stop-opacity="1"/>
+    </linearGradient>
+    <clipPath id="cardClip"><rect x="20" y="20" width="560" height="760" rx="18"/></clipPath>
   </defs>
-  <rect width="${w}" height="${h}" fill="url(#bg)"/>
-  <rect width="${w}" height="${h}" fill="url(#gl)"/>
-  <rect x="20" y="20" width="560" height="760" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.32" stroke-width="1.5"/>
 
-    <text x="52" y="95" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="68" font-weight="900">${card.ovr}</text>
+  <rect width="${w}" height="${h}" fill="url(#bg)"/>
+  <g clip-path="url(#cardClip)">
+    <rect width="${w}" height="${h}" fill="url(#gl)"/>
+    <g transform="translate(0, 35)">
+      ${jerseySilhouetteSvg(card, "cc")}
+    </g>
+    <rect x="0" y="455" width="${w}" height="345" fill="url(#fade)"/>
+  </g>
+
+  <rect x="20" y="20" width="560" height="760" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.38" stroke-width="1.5"/>
+
+  <text x="52" y="95" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="68" font-weight="900">${card.ovr}</text>
   <text x="54" y="128" fill="#E2E8F0" font-family="Arial,Helvetica,sans-serif" font-size="20" font-weight="800" letter-spacing="2">${card.role}  ·  ${card.nat}</text>
   <text x="548" y="72" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" letter-spacing="3" text-anchor="end">${rm.name}</text>
   <text x="548" y="98" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="700" letter-spacing="2" text-anchor="end">${esc(card.edition)}</text>
 
-  ${portrait}
+  <text x="300" y="566" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="900" text-anchor="middle">${esc(card.name.toUpperCase())}</text>
+  <line x1="60" y1="594" x2="540" y2="594" stroke="#D4AF37" stroke-opacity="0.32" stroke-width="1"/>
 
-  <text x="300" y="560" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="900" text-anchor="middle">${esc(card.name.toUpperCase())}</text>
-  <line x1="60" y1="590" x2="540" y2="590" stroke="#D4AF37" stroke-opacity="0.3" stroke-width="1"/>
+  <text x="125" y="646" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">BAT</text>
+  <text x="125" y="698" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.bat}</text>
 
-  <text x="125" y="645" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">BAT</text>
-  <text x="125" y="695" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.bat}</text>
+  <text x="300" y="646" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">BWL</text>
+  <text x="300" y="698" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.bwl}</text>
 
-  <text x="300" y="645" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">BWL</text>
-  <text x="300" y="695" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.bwl}</text>
-
-  <text x="475" y="645" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">CLUTCH</text>
-  <text x="475" y="695" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.clutch}</text>
+  <text x="475" y="646" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">CLUTCH</text>
+  <text x="475" y="698" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.clutch}</text>
 </svg>`;
 }
 
@@ -447,63 +518,61 @@ export async function renderClubXiSvg(env, userId) {
   const cards = await getUserCards(env, userId);
   const xi = cards.filter((c) => c.xi_slot > 0).sort((a, b) => a.xi_slot - b.xi_slot);
   const avg = xi.length ? Math.round(xi.reduce((s, c) => s + c.card.ovr, 0) / xi.length) : 0;
+  const w = 1000, h = 1000;
 
-  // Fetch all 11 portraits in parallel
-  const photos = await Promise.all(xi.map((x) => fetchPlayerPhoto(x.card.name).catch(() => null)));
-
-  const w = 1000, h = 980;
-  const cw = 212, ch = 250, gapX = 20, gapY = 22;
-
+  const cw = 214, ch = 250, gap = 20;
   const cardsSvg = xi.map((x, i) => {
     const row = i < 4 ? 0 : i < 8 ? 1 : 2;
-    const col = i < 4 ? i : i < 8 ? i - 4 : i - 8;
-    const rowCount = row === 2 ? 3 : 4;
-    const rowWidth = rowCount * cw + (rowCount - 1) * gapX;
-    const startX = (w - rowWidth) / 2;
-    const bx = startX + col * (cw + gapX);
-    const by = 148 + row * (ch + gapY);
-    const cx = bx + cw / 2;
+    const col = row === 0 ? i : row === 1 ? i - 4 : i - 8;
+    const rowCols = row === 2 ? 3 : 4;
+    const rowW = rowCols * cw + (rowCols - 1) * gap;
+    const bx = Math.round((w - rowW) / 2) + col * (cw + gap);
+    const by = 152 + row * (ch + 20);
     const rm = RARITY_META[x.card.rarity];
-    const img = photos[i];
-    const init = x.card.name.split(" ").map((n) => n[0]).slice(0, 2).join("").toUpperCase();
-    const shortName = x.card.name.length > 15 ? x.card.name.slice(0, 14) + "…" : x.card.name;
-
-    const portrait = img
-      ? `<clipPath id="p${i}"><circle cx="${cx}" cy="${by + 114}" r="54"/></clipPath>
-         <image href="${img}" x="${cx - 54}" y="${by + 60}" width="108" height="108" clip-path="url(#p${i})" preserveAspectRatio="xMidYMin slice"/>
-         <circle cx="${cx}" cy="${by + 114}" r="55" fill="none" stroke="${rm.color}" stroke-opacity="0.7" stroke-width="2"/>`
-      : `<circle cx="${cx}" cy="${by + 114}" r="54" fill="#181B26" stroke="${rm.color}" stroke-opacity="0.55" stroke-width="2"/>
-         <text x="${cx}" y="${by + 128}" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="34" font-weight="900" text-anchor="middle">${esc(init)}</text>`;
+    const kit = getKitTheme(x.card);
+    const pid = `x${i}`;
 
     return `
-      <rect x="${bx}" y="${by}" width="${cw}" height="${ch}" rx="14" fill="#13151E" stroke="${rm.color}" stroke-opacity="0.55" stroke-width="1.6"/>
+      <defs>
+        <clipPath id="cl_${pid}"><rect x="${bx}" y="${by}" width="${cw}" height="${ch}" rx="14"/></clipPath>
+        <linearGradient id="fd_${pid}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#0D0F16" stop-opacity="0"/>
+          <stop offset="52%" stop-color="#0D0F16" stop-opacity="0.92"/>
+          <stop offset="100%" stop-color="#0D0F16" stop-opacity="1"/>
+        </linearGradient>
+      </defs>
+      <g clip-path="url(#cl_${pid})">
+        <rect x="${bx}" y="${by}" width="${cw}" height="${ch}" fill="#12141E"/>
+        <circle cx="${bx + cw / 2}" cy="${by + 105}" r="92" fill="${kit.main}" fill-opacity="0.22"/>
+        <g transform="translate(${bx - 16}, ${by - 32}) scale(0.41)">
+          ${jerseySilhouetteSvg(x.card, pid)}
+        </g>
+        <rect x="${bx}" y="${by + 148}" width="${cw}" height="104" fill="url(#fd_${pid})"/>
+      </g>
+      <rect x="${bx}" y="${by}" width="${cw}" height="${ch}" rx="14" fill="none" stroke="${rm.color}" stroke-opacity="0.45" stroke-width="1.5"/>
       <text x="${bx + 14}" y="${by + 34}" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="26" font-weight="900">${x.card.ovr}</text>
-      <text x="${bx + 14}" y="${by + 51}" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="800" letter-spacing="1">${x.card.role}</text>
-      <text x="${bx + cw - 14}" y="${by + 28}" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800" text-anchor="end">#${x.xi_slot}</text>
-      ${portrait}
-      <text x="${cx}" y="${by + 198}" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" text-anchor="middle">${esc(shortName)}</text>
-      <line x1="${bx + 18}" y1="${by + 210}" x2="${bx + cw - 18}" y2="${by + 210}" stroke="#D4AF37" stroke-opacity="0.22" stroke-width="1"/>
-      <text x="${cx}" y="${by + 233}" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800" text-anchor="middle">BAT ${x.card.bat}  ·  BWL ${x.card.bwl}  ·  CLT ${x.card.clutch}</text>`;
+      <text x="${bx + 15}" y="${by + 51}" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="800">${x.card.role}</text>
+      <text x="${bx + cw - 14}" y="${by + 28}" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="800" text-anchor="end">#${x.xi_slot}</text>
+      <text x="${bx + cw / 2}" y="${by + 206}" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" text-anchor="middle">${esc(x.card.name.slice(0, 17))}</text>
+      <text x="${bx + cw / 2}" y="${by + 230}" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700" text-anchor="middle">BAT ${x.card.bat} · BWL ${x.card.bwl} · CLT ${x.card.clutch}</text>
+    `;
   }).join("");
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#12141C"/><stop offset="100%" stop-color="#08090D"/></linearGradient>
-    <radialGradient id="gl" cx="50%" cy="0%" r="75%"><stop offset="0%" stop-color="#D4AF37" stop-opacity="0.14"/><stop offset="100%" stop-color="#08090D" stop-opacity="0"/></radialGradient>
   </defs>
   <rect width="${w}" height="${h}" fill="url(#bg)"/>
-  <rect width="${w}" height="${h}" fill="url(#gl)"/>
-  <rect x="20" y="20" width="${w - 40}" height="${h - 40}" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.32" stroke-width="1.5"/>
-
-  <text x="52" y="66" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing="3">CRICKET CLUB  ·  PLAYING XI</text>
-  <text x="52" y="110" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="900">${esc(u?.club_name || "MY CLUB")}</text>
-  <text x="${w - 52}" y="106" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="40" font-weight="900" text-anchor="end">OVR ${avg}</text>
-  <line x1="52" y1="128" x2="${w - 52}" y2="128" stroke="#D4AF37" stroke-opacity="0.25" stroke-width="1"/>
-
+  <rect x="20" y="20" width="960" height="960" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.32" stroke-width="1.5"/>
+  <text x="48" y="68" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="900" letter-spacing="3">CRICKET CLUB  ·  PLAYING XI</text>
+  <text x="48" y="114" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="900">${esc((u?.club_name || "MY CLUB").toUpperCase())}</text>
+  <text x="952" y="108" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="40" font-weight="900" text-anchor="end">OVR ${avg}</text>
+  <line x1="48" y1="134" x2="952" y2="134" stroke="#D4AF37" stroke-opacity="0.25" stroke-width="1"/>
   ${cardsSvg}
 </svg>`;
-    }
+      }
+
 async function fetchTgPfpDataUri(env, userId) {
   try {
     const p = await tg(env, "getUserProfilePhotos", { user_id: Number(userId), limit: 1 });
