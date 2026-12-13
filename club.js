@@ -1,0 +1,423 @@
+import { esc, tg, cardPngUrl, sendCardPhoto } from "./data.js";
+import { fetchPlayerPhoto } from "./hilo.js";
+import { CLUB_POOL, RARITY_META, getCardById, pickRandomCard, unpackCard } from "./club_pool.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SCOUT_MS = 60 * 60 * 1000;
+
+export const CLUB_SQLS = [
+  `CREATE TABLE IF NOT EXISTS club_users (
+    user_id TEXT PRIMARY KEY, name TEXT, club_name TEXT,
+    coins INTEGER DEFAULT 200, daily_streak INTEGER DEFAULT 0,
+    last_daily INTEGER DEFAULT 0, last_scout INTEGER DEFAULT 0,
+    wins INTEGER DEFAULT 0, losses INTEGER DEFAULT 0, created_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS club_cards (
+    uid INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, card_id TEXT,
+    xi_slot INTEGER DEFAULT 0, upgrade INTEGER DEFAULT 0, untradeable INTEGER DEFAULT 0,
+    runs INTEGER DEFAULT 0, wickets INTEGER DEFAULT 0, matches INTEGER DEFAULT 0, potm INTEGER DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS club_scouts (
+    user_id TEXT PRIMARY KEY, card_id TEXT, msg_id INTEGER, created_at INTEGER
+  )`
+];
+
+function fmtTime(ms) {
+  const s = Math.max(1, Math.ceil(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m ${s % 60}s`;
+}
+
+async function delMsg(env, chatId, msgId) {
+  if (!msgId) return;
+  try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: msgId }); } catch {}
+}
+
+function pickUnique(pool, count, used) {
+  const avail = pool.filter((x) => !used.has(x[0]));
+  const out = [];
+  for (let i = 0; i < count && avail.length; i++) {
+    const idx = Math.floor(Math.random() * avail.length);
+    const [picked] = avail.splice(idx, 1);
+    used.add(picked[0]);
+    out.push(picked[0]);
+  }
+  return out;
+}
+
+export async function ensureClubUser(env, userId, firstName) {
+  let u = await env.DB.prepare("SELECT * FROM club_users WHERE user_id = ?").bind(userId).first();
+  if (u) return { user: u, isNew: false };
+
+  const clubName = `${String(firstName || "Player").slice(0, 14)} XI`;
+  await env.DB.prepare(
+    `INSERT OR IGNORE INTO club_users (user_id, name, club_name, coins, created_at) VALUES (?, ?, ?, 200, ?)`
+  ).bind(userId, firstName || "Player", clubName, Date.now()).run();
+
+  // Deal Instant Starter XI: 1 Rare Captain + 10 Commons (4 BAT, 1 WK, 2 AR, 4 BWL)
+  const used = new Set();
+  const capPool = CLUB_POOL.filter((x) => x[8] === "R" && (x[3] === "BAT" || x[3] === "AR"));
+  const cap = pickUnique(capPool, 1, used);
+  const cPool = CLUB_POOL.filter((x) => x[8] === "C");
+  const starterIds = [
+    ...cap,
+    ...pickUnique(cPool.filter((x) => x[3] === "BAT"), 3, used),
+    ...pickUnique(cPool.filter((x) => x[3] === "WK"), 1, used),
+    ...pickUnique(cPool.filter((x) => x[3] === "AR"), 2, used),
+    ...pickUnique(cPool.filter((x) => x[3] === "BWL"), 4, used)
+  ];
+
+  const stmts = starterIds.slice(0, 11).map((cid, i) =>
+    env.DB.prepare(`INSERT INTO club_cards (user_id, card_id, xi_slot, untradeable) VALUES (?, ?, ?, 1)`)
+      .bind(userId, cid, i + 1)
+  );
+  if (stmts.length) await env.DB.batch(stmts);
+
+  u = await env.DB.prepare("SELECT * FROM club_users WHERE user_id = ?").bind(userId).first();
+  return { user: u, isNew: true };
+}
+
+async function getUserCards(env, userId) {
+  const res = await env.DB.prepare("SELECT * FROM club_cards WHERE user_id = ? ORDER BY xi_slot ASC, uid DESC")
+    .bind(userId).all();
+  return (res.results || []).map((r) => ({ ...r, card: getCardById(r.card_id, r.upgrade) })).filter((x) => x.card);
+}
+
+export async function showClubHub(env, chatId, userId, firstName, replyToId = null) {
+  const { user, isNew } = await ensureClubUser(env, userId, firstName);
+  const cards = await getUserCards(env, userId);
+  const xi = cards.filter((c) => c.xi_slot > 0);
+  const avgOvr = xi.length ? Math.round(xi.reduce((s, c) => s + c.card.ovr, 0) / xi.length) : 0;
+
+  const welcome = isNew
+    ? `🎉 <b>WELCOME TO CRICKET CLUB!</b>\n<i>Your free Starter XI (11 Players) &amp; 200 Pitch Coins are ready!</i>\n\n`
+    : "";
+
+  const text =
+    `${welcome}👑 <b>${esc(user.club_name)}</b>\n` +
+    `<blockquote>🪙 Pitch Coins: <b>${user.coins.toLocaleString()}</b>\n` +
+    `⭐ Playing XI OVR: <b>${avgOvr}</b>  ·  Squad: <b>${cards.length}</b>\n` +
+    `🏆 Record: <b>${user.wins}W – ${user.losses}L</b></blockquote>\n\n` +
+    `<i>Use the buttons below or type /clubhelp for all commands.</i>`;
+
+  const kb = {
+    inline_keyboard: [
+      [
+        { text: "🔭 Scout Player (1h)", callback_data: `cb:scout:${userId}` },
+        { text: "🎁 Daily Coins", callback_data: `cb:daily:${userId}` }
+      ],
+      [
+        { text: "🖼️ My Playing XI", callback_data: `cb:xi:${userId}` },
+        { text: "📋 Bench & Swap", callback_data: `cb:bench:${userId}:0` }
+      ],
+      [
+        { text: "⚡ Auto-Best XI", callback_data: `cb:auto:${userId}` },
+        { text: "📖 Commands", callback_data: `cb:help:${userId}` }
+      ]
+    ]
+  };
+
+  return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML", text, reply_markup: kb });
+}
+
+export async function claimDaily(env, chatId, userId, firstName, replyToId = null) {
+  const { user } = await ensureClubUser(env, userId, firstName);
+  const now = Date.now();
+  const diff = now - (user.last_daily || 0);
+  if (diff < DAY_MS) {
+    return tg(env, "sendMessage", {
+      chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML",
+      text: `⏳ <b>Daily already claimed!</b>\nCome back in <b>${fmtTime(DAY_MS - diff)}</b>.`
+    });
+  }
+
+  const streak = diff < DAY_MS * 2 ? Math.min(7, (user.daily_streak || 0) + 1) : 1;
+  const reward = 100 + streak * 25;
+  await env.DB.prepare("UPDATE club_users SET coins = coins + ?, daily_streak = ?, last_daily = ? WHERE user_id = ?")
+    .bind(reward, streak, now, userId).run();
+
+  return tg(env, "sendMessage", {
+    chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML",
+    text:
+      `🎁 <b>DAILY REWARD CLAIMED!</b>\n\n` +
+      `<blockquote>🪙 Earned: <b>+${reward} Pitch Coins</b>\n` +
+      `🔥 Streak: <b>Day ${streak}/7</b>\n` +
+      `💰 New Balance: <b>${(user.coins + reward).toLocaleString()} 🪙</b></blockquote>`
+  });
+}
+
+export async function runScout(env, origin, chatId, userId, firstName, replyToId = null) {
+  const { user } = await ensureClubUser(env, userId, firstName);
+  const now = Date.now();
+  const diff = now - (user.last_scout || 0);
+  if (diff < SCOUT_MS) {
+    return tg(env, "sendMessage", {
+      chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML",
+      text: `🔭 <b>Scouts are resting!</b>\nNext free player in <b>${fmtTime(SCOUT_MS - diff)}</b>.`
+    });
+  }
+
+  const prev = await env.DB.prepare("SELECT msg_id FROM club_scouts WHERE user_id = ?").bind(userId).first();
+  if (prev?.msg_id) await delMsg(env, chatId, prev.msg_id);
+
+  const card = pickRandomCard();
+  const rm = RARITY_META[card.rarity];
+  await env.DB.prepare("UPDATE club_users SET last_scout = ? WHERE user_id = ?").bind(now, userId).run();
+
+  const png = cardPngUrl(origin, `/img/clubcard?cid=${encodeURIComponent(card.id)}&t=${now}`);
+  const caption =
+    `🔭 <b>TALENT SCOUT REPORT</b>  •  <i>${esc(user.club_name)}</i>\n\n` +
+    `<b>${esc(card.name)}</b>  (${card.nat} · ${card.role})\n` +
+    `<blockquote>⭐ OVR: <b>${card.ovr}</b>  ·  <b>${rm.name}</b>\n` +
+    `🏏 BAT ${card.bat}  |  ⚾ BWL ${card.bwl}  |  🔥 CLUTCH ${card.clutch}</blockquote>\n\n` +
+    `<i>Sign to your club or release for instant Pitch Coins:</i>`;
+
+  const kb = {
+    inline_keyboard: [[
+      { text: "✍️ Sign to Club", callback_data: `cb:sign:${userId}` },
+      { text: `💸 Release (+${rm.sell} 🪙)`, callback_data: `cb:rel:${userId}` }
+    ]]
+  };
+
+  const sent = await sendCardPhoto(env, chatId, png, caption, kb, caption, replyToId);
+  await env.DB.prepare("INSERT OR REPLACE INTO club_scouts (user_id, card_id, msg_id, created_at) VALUES (?, ?, ?, ?)")
+    .bind(userId, card.id, sent?.result?.message_id || 0, now).run();
+}
+
+export async function showXiCard(env, origin, chatId, userId, firstName, replyToId = null) {
+  const { user } = await ensureClubUser(env, userId, firstName);
+  const png = cardPngUrl(origin, `/img/clubxi?user=${encodeURIComponent(userId)}&t=${Date.now()}`);
+  const caption = `🖼️ <b>${esc(user.club_name)}  •  PLAYING XI</b>\n<i>Tap Bench &amp; Swap below to make changes.</i>`;
+  const kb = {
+    inline_keyboard: [[
+      { text: "📋 Bench & Swap", callback_data: `cb:bench:${userId}:0` },
+      { text: "⚡ Auto-Best XI", callback_data: `cb:auto:${userId}` }
+    ]]
+  };
+  return sendCardPhoto(env, chatId, png, caption, kb, caption, replyToId);
+}
+
+async function renderBenchView(env, userId, page = 0) {
+  const cards = await getUserCards(env, userId);
+  const bench = cards.filter((c) => c.xi_slot === 0).sort((a, b) => b.card.ovr - a.card.ovr);
+  const perPage = 6;
+  const totalPages = Math.max(1, Math.ceil(bench.length / perPage));
+  const p = Math.max(0, Math.min(page, totalPages - 1));
+  const slice = bench.slice(p * perPage, p * perPage + perPage);
+
+  if (!bench.length) {
+    return {
+      text: `📋 <b>CLUB BENCH (0 Players)</b>\n\n<i>Your bench is empty! Use /scout every hour to sign new players.</i>`,
+      kb: { inline_keyboard: [[{ text: "🔭 Scout Player", callback_data: `cb:scout:${userId}` }]] }
+    };
+  }
+
+  const lines = slice.map((x) =>
+    `• <b>${esc(x.card.name)}</b> (${x.card.role}) — <b>${x.card.ovr} OVR</b>${x.upgrade ? ` <i>+${x.upgrade}</i>` : ""}`
+  ).join("\n");
+
+  const rows = slice.map((x) => [{
+    text: `🔄 Sub In: ${x.card.name} (${x.card.ovr} ${x.card.role})`,
+    callback_data: `cb:pick:${userId}:${x.uid}`
+  }]);
+
+  const nav = [];
+  if (p > 0) nav.push({ text: "◀️ Prev", callback_data: `cb:bench:${userId}:${p - 1}` });
+  if (p < totalPages - 1) nav.push({ text: "Next ▶️", callback_data: `cb:bench:${userId}:${p + 1}` });
+  if (nav.length) rows.push(nav);
+  rows.push([{ text: "🖼️ View Playing XI", callback_data: `cb:xi:${userId}` }]);
+
+  return {
+    text: `📋 <b>CLUB BENCH</b>  <i>(Page ${p + 1}/${totalPages} · ${bench.length} Reserves)</i>\n\n<blockquote>${lines}</blockquote>\n\n<i>Tap any player below to sub them into your Playing XI:</i>`,
+    kb: { inline_keyboard: rows }
+  };
+}
+
+export async function showBench(env, chatId, userId, firstName, replyToId = null) {
+  await ensureClubUser(env, userId, firstName);
+  const v = await renderBenchView(env, userId, 0);
+  return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML", text: v.text, reply_markup: v.kb });
+}
+
+export async function autoSetXi(env, chatId, userId, firstName) {
+  await ensureClubUser(env, userId, firstName);
+  const cards = await getUserCards(env, userId);
+  const sorted = [...cards].sort((a, b) => b.card.ovr - a.card.ovr);
+  const picked = [];
+  const take = (fn, n) => {
+    for (const c of sorted) {
+      if (picked.length >= 11 || n <= 0) break;
+      if (!picked.includes(c) && fn(c)) { picked.push(c); n--; }
+    }
+  };
+  take((c) => c.card.role === "WK", 1);
+  take((c) => c.card.role === "BWL", 4);
+  take((c) => c.card.role === "AR", 2);
+  take(() => true, 11 - picked.length);
+
+  const orderRank = { BAT: 1, WK: 2, AR: 3, BWL: 4 };
+  picked.sort((a, b) => (orderRank[a.card.role] - orderRank[b.card.role]) || (b.card.ovr - a.card.ovr));
+
+  const stmts = [env.DB.prepare("UPDATE club_cards SET xi_slot = 0 WHERE user_id = ?").bind(userId)];
+  picked.forEach((c, i) => {
+    stmts.push(env.DB.prepare("UPDATE club_cards SET xi_slot = ? WHERE uid = ? AND user_id = ?").bind(i + 1, c.uid, userId));
+  });
+  await env.DB.batch(stmts);
+}
+
+export async function renameClub(env, chatId, userId, firstName, rawName, replyToId = null) {
+  await ensureClubUser(env, userId, firstName);
+  const clean = String(rawName || "").trim().slice(0, 24);
+  if (clean.length < 3) {
+    return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, text: "Usage: /rename Your Club Name (3–24 chars)" });
+  }
+  await env.DB.prepare("UPDATE club_users SET club_name = ? WHERE user_id = ?").bind(clean, userId).run();
+  return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML", text: `✅ Club renamed to <b>${esc(clean)}</b>!` });
+}
+
+export function clubHelpText() {
+  return (
+    `📖 <b>CRICKET CLUB  •  COMMANDS</b>\n\n` +
+    `<blockquote>• /club — Main Club Hub &amp; Wallet\n` +
+    `• /daily — Claim 24h Streak Pitch Coins\n` +
+    `• /scout — Free Random Player every 1 hour\n` +
+    `• /xi — View Luxury Playing XI Graphic\n` +
+    `• /bench — View Reserves &amp; 2-Tap Swap\n` +
+    `• /autoset — Auto-pick your strongest XI\n` +
+    `• /rename &lt;name&gt; — Rename your Club</blockquote>`
+  );
+}
+
+export async function handleClubCallback(env, origin, cb) {
+  const parts = (cb.data || "").split(":");
+  const action = parts[1];
+  const ownerId = parts[2];
+  const chatId = String(cb.message.chat.id);
+  const msgId = cb.message.message_id;
+  const uid = String(cb.from.id);
+  const name = cb.from.first_name || "Player";
+  const toast = (text, alert = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: alert });
+
+  if (uid !== ownerId) return toast("⛔ That's another player's club menu! Type /club for yours.", true);
+
+  if (action === "daily") { await toast("Checking daily..."); return claimDaily(env, chatId, uid, name); }
+  if (action === "scout") { await toast("Scouting..."); return runScout(env, origin, chatId, uid, name); }
+  if (action === "xi") { await toast("Loading Playing XI..."); return showXiCard(env, origin, chatId, uid, name); }
+  if (action === "help") {
+    await toast("Commands");
+    return tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: clubHelpText() });
+  }
+  if (action === "auto") {
+    await autoSetXi(env, chatId, uid, name);
+    await toast("⚡ Strongest XI auto-selected!");
+    return showXiCard(env, origin, chatId, uid, name);
+  }
+
+  if (action === "bench") {
+    const page = parseInt(parts[3] || "0", 10);
+    await toast("Loading bench...");
+    const v = await renderBenchView(env, uid, page);
+    return tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: v.text, reply_markup: v.kb });
+  }
+
+  if (action === "pick") {
+    const benchUid = parseInt(parts[3], 10);
+    const cards = await getUserCards(env, uid);
+    const target = cards.find((c) => c.uid === benchUid && c.xi_slot === 0);
+    if (!target) return toast("Player already in XI!", true);
+
+    const xi = cards.filter((c) => c.xi_slot > 0).sort((a, b) => a.xi_slot - b.xi_slot);
+    const rows = [];
+    for (let i = 0; i < xi.length; i += 2) {
+      const r = [{ text: `${xi[i].xi_slot}. ${xi[i].card.name} (${xi[i].card.ovr})`, callback_data: `cb:swp:${uid}:${benchUid}:${xi[i].xi_slot}` }];
+      if (xi[i + 1]) r.push({ text: `${xi[i + 1].xi_slot}. ${xi[i + 1].card.name} (${xi[i + 1].card.ovr})`, callback_data: `cb:swp:${uid}:${benchUid}:${xi[i + 1].xi_slot}` });
+      rows.push(r);
+    }
+    await toast("Pick who leaves the XI");
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: msgId, parse_mode: "HTML",
+      text: `🔄 <b>SUBBING IN: ${esc(target.card.name)} (${target.card.ovr} ${target.card.role})</b>\n\nTap the Playing XI player to replace:`,
+      reply_markup: { inline_keyboard: rows }
+    });
+  }
+
+  if (action === "swp") {
+    const benchUid = parseInt(parts[3], 10);
+    const slot = parseInt(parts[4], 10);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE club_cards SET xi_slot = 0 WHERE user_id = ? AND xi_slot = ?").bind(uid, slot),
+      env.DB.prepare("UPDATE club_cards SET xi_slot = ? WHERE user_id = ? AND uid = ?").bind(slot, uid, benchUid)
+    ]);
+    await toast("✅ Swapped into Playing XI!");
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: msgId, parse_mode: "HTML",
+      text: `✅ <b>Playing XI Updated!</b> (Slot #${slot})`,
+      reply_markup: { inline_keyboard: [[{ text: "🖼️ View Updated XI", callback_data: `cb:xi:${uid}` }, { text: "📋 Back to Bench", callback_data: `cb:bench:${uid}:0` }]] }
+    });
+  }
+
+  if (action === "sign" || action === "rel") {
+    const sc = await env.DB.prepare("SELECT * FROM club_scouts WHERE user_id = ?").bind(uid).first();
+    if (!sc) return toast("Already claimed!", true);
+    const del = await env.DB.prepare("DELETE FROM club_scouts WHERE user_id = ?").bind(uid).run();
+    if (!del.meta || del.meta.changes !== 1) return toast("Already processed!");
+
+    const card = getCardById(sc.card_id);
+    const rm = RARITY_META[card.rarity];
+
+    if (action === "rel") {
+      await env.DB.prepare("UPDATE club_users SET coins = coins + ? WHERE user_id = ?").bind(rm.sell, uid).run();
+      await toast(`💸 Released for +${rm.sell} Coins!`);
+      return tg(env, "editMessageCaption", {
+        chat_id: chatId, message_id: msgId, parse_mode: "HTML",
+        caption: `💸 <b>RELEASED: ${esc(card.name)}</b>\nEarned <b>+${rm.sell} Pitch Coins 🪙</b>`,
+        reply_markup: { inline_keyboard: [] }
+      });
+    }
+
+    const dup = await env.DB.prepare("SELECT uid, upgrade FROM club_cards WHERE user_id = ? AND card_id = ?").bind(uid, card.id).first();
+    let msg = `✍️ <b>SIGNED TO CLUB: ${esc(card.name)} (${card.ovr} OVR)</b>\nAdded to your Bench!`;
+    if (dup && dup.upgrade < 3) {
+      await env.DB.prepare("UPDATE club_cards SET upgrade = upgrade + 1 WHERE uid = ?").bind(dup.uid).run();
+      msg = `⬆️ <b>DUPLICATE UPGRADE: ${esc(card.name)}</b>\nCard boosted to <b>+${dup.upgrade + 1} OVR</b>!`;
+    } else if (dup) {
+      await env.DB.prepare("UPDATE club_users SET coins = coins + ? WHERE user_id = ?").bind(rm.sell, uid).run();
+      msg = `💰 <b>MAXED DUPLICATE: ${esc(card.name)}</b>\nAuto-converted to <b>+${rm.sell} Pitch Coins 🪙</b>!`;
+    } else {
+      await env.DB.prepare("INSERT INTO club_cards (user_id, card_id, xi_slot) VALUES (?, ?, 0)").bind(uid, card.id).run();
+    }
+
+    await toast("✍️ Signed!");
+    return tg(env, "editMessageCaption", {
+      chat_id: chatId, message_id: msgId, parse_mode: "HTML", caption: msg,
+      reply_markup: { inline_keyboard: [[{ text: "📋 Sub into XI", callback_data: `cb:bench:${uid}:0` }]] }
+    });
+  }
+}
+
+export async function renderClubCardSvg(cid) {
+  const card = getCardById(cid) || unpackCard(CLUB_POOL[0]);
+  const rm = RARITY_META[card.rarity];
+  const img = await fetchPlayerPhoto(card.name);
+  const init = card.name.split(" ").map((x) => x[0]).slice(0, 2).join("").toUpperCase();
+  const w = 600, h = 800;
+
+  const portrait = img
+    ? `<clipPath id="pc"><circle cx="300" cy="335" r="155"/></clipPath>
+       <image href="${img}" x="145" y="180" width="310" height="310" clip-path="url(#pc)" preserveAspectRatio="xMidYMin slice"/>
+       <circle cx="300" cy="335" r="157" fill="none" stroke="${rm.color}" stroke-opacity="0.65" stroke-width="3"/>`
+    : `<circle cx="300" cy="335" r="155" fill="#14161F" stroke="${rm.color}" stroke-opacity="0.5" stroke-width="3"/>
+       <text x="300" y="365" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="96" font-weight="900" text-anchor="middle">${esc(init)}</text>`;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#13151E"/><stop offset="100%" stop-color="#08090D"/></linearGradient>
+    <radialGradient id="gl" cx="50%" cy="20%" r="75%"><stop offset="0%" stop-color="${rm.color}" stop-opacity="0.22"/><stop offset="100%" stop-color="#08090D" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="${w}" height="${h}" fill="url(#bg)"/>
+  <rect width="${w}" height="${h}" fill="url(#gl)"/>
+  <rect x="20" y="20" width="560" height="760" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.32" stroke-width="1.5"/>
+
+  <text x="52" y="95" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="68" font-weigh
