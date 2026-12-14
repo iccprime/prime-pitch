@@ -126,21 +126,34 @@ async function handleSetup(env, origin) {
     env.DB.prepare(CLASH_HIST_SQL),
     env.DB.prepare(MODE_STATS_SQL),
 ...CLUB_SQLS.map((q) => env.DB.prepare(q)),
-...CLUB_MATCH_SQLS.map((q) => env.DB.prepare(q))
+    ...CLUB_MATCH_SQLS.map((q) => env.DB.prepare(q)),
+    ...CLUB_SHOP_SQLS.map((q) => env.DB.prepare(q))
   ]);
 
   const wh = await tg(env, "setWebhook", { url: `${origin}/webhook`, allowed_updates: ["message", "callback_query"] });
   await tg(env, "setMyCommands", {
-    commands: [
+        commands: [
+      { command: "club", description: "Open Cricket Club Hub & wallet" },
+      { command: "play", description: "Start 1v1 Tactical Club match" },
+      { command: "clubshop", description: "Vault Packs & 24h Daily Desk" },
+      { command: "clubmarket", description: "Live Transfer Market" },
+      { command: "clubtrade", description: "Reply to trade bench players" },
+      { command: "xi", description: "View Playing XI & reorder order" },
+      { command: "bench", description: "Swap bench players or release" },
+      { command: "scout", description: "Free random player every hour" },
+      { command: "daily", description: "Claim 24h streak Pitch Coins" },
+      { command: "autoset", description: "Auto-pick strongest balanced XI" },
+      { command: "rename", description: "Rename your Cricket Club" },
+      { command: "clubstats", description: "Club & player visual career stats" },
+      { command: "resume", description: "Repost active Club match" },
+      { command: "forfeit", description: "End active Club match" },
+      { command: "clubhelp", description: "All Cricket Club commands" },
       { command: "journey", description: "Play IPL Journey visual quiz" },
-      { command: "hilo", description: "Play Higher or Lower stats showdown" },
-      { command: "pcard", description: "View your stat card" },
+      { command: "hilo", description: "Play Higher or Lower showdown" },
+      { command: "clash", description: "Start 10-ball Team Clash" },
+      { command: "pcard", description: "View your Arena stat card" },
       { command: "ptable", description: "Group & Worldwide leaderboard" },
-      { command: "endjourney", description: "Admin: end current Journey round" },
-      { command: "endhilo", description: "Admin: end current Higher or Lower round" },
-      { command: "clash", description: "Team vs Team 10-ball cricket quiz" },
-      { command: "endclash", description: "Admin: end active Team Clash" },
-      { command: "pitch", description: "Commands & scoring guide" }
+      { command: "pitch", description: "Arena commands & scoring guide" }
     ]
   });
 
@@ -219,6 +232,9 @@ async function handleMessage(env, origin, msg) {
     if (cmd === "/play") return startClubMatch(env, chatId, userId, name, 5, msg.message_id);
     if (cmd === "/resume") return resumeClubMatch(env, origin, chatId);
   if (cmd === "/forfeit") return forfeitClubMatch(env, chatId, userId, name);
+    if (cmd === "/clubshop") return showClubShop(env, origin, chatId, userId, name, msg.message_id);
+  if (cmd === "/clubmarket") return showClubMarket(env, origin, chatId, userId, name, msg.message_id);
+  if (cmd === "/clubtrade") return startClubTrade(env, chatId, userId, name, msg);
   if (cmd === "/pcard") {
     const target = msg.reply_to_message?.from && !msg.reply_to_message.from.is_bot ? msg.reply_to_message.from : msg.from;
     const tId = String(target.id);
@@ -283,6 +299,7 @@ async function handleCallback(env, origin, cb) {
     if (data.startsWith("cl:")) return handleClashCallback(env, origin, cb);
     if (data.startsWith("cb:")) return handleClubCallback(env, origin, cb);
     if (data.startsWith("cm:")) return handleClubMatchCallback(env, origin, cb);
+    if (data.startsWith("cs:")) return handleClubShopCallback(env, origin, cb);
   const chatId = String(cb.message.chat.id);
   const msgId = cb.message.message_id;
   const toast = (text, alert = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: alert });
@@ -389,6 +406,10 @@ export default {
     const svg = await renderClubStatsSvg(env, url.searchParams.get("user") || "", url.searchParams.get("q") || "");
     return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
         }
+          if (url.pathname === "/img/clubshop") {
+      const svg = await renderClubShopSvg(env, url.searchParams);
+      return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+          }
     
          if (url.pathname === "/img/profile") {
         const svg = await renderProfileCardSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
