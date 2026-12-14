@@ -3,8 +3,7 @@ import { renderJourneySvg } from "./cards.js";
 import { renderProfileCardSvg, renderRankingsCardSvg, buildRankingsCaption, rankingsKeyboard } from "./stats_ui.js";
 import { startHilo, handleHiloCallback, endHilo, renderHiloSvg, HILO_TABLE_SQL } from "./hilo.js";
 import { startClash, nextClashBall, handleClashCallback, endClash, renderClashSvg, CLASH_TABLE_SQL, CLASH_HIST_SQL } from "./clash.js";
-import { CLUB_SQLS, showClubHub, claimDaily, runScout, showXiCard, showBench, autoSetXi, renameClub, clubHelpText, handleClubCallback, renderClubCardSvg, renderClubXiSvg, renderClubHubSvg, showClubCareer } from "./club.js";
-import { CLUB_MATCH_SQLS, startClubMatch, resumeClubMatch, forfeitClubMatch, handleClubMatchCallback, renderMilestoneSvg, renderMatchHudSvg } from "./club_match.js";
+import { CLUB_SQLS, CLUB_MIGRATIONS, showClubHub, claimDaily, runScout, showXiCard, showBench, autoSetXi, renameClub, clubHelpText, handleClubCallback, renderClubCardSvg, renderClubXiSvg, renderClubHubSvg, showClubCareer, renderClubStatsSvg } from "./club.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 
@@ -215,7 +214,7 @@ async function handleMessage(env, origin, msg) {
   if (cmd === "/bench") return showBench(env, chatId, userId, name, msg.message_id);
   if (cmd === "/autoset") { await autoSetXi(env, chatId, userId, name); return showXiCard(env, origin, chatId, userId, name, msg.message_id); }
     if (cmd === "/rename") return renameClub(env, chatId, userId, name, text.replace(/^\/rename(?:@\S+)?\s*/i, ""), msg.message_id);
-    if (cmd === "/clubstats") return showClubCareer(env, chatId, userId, name, text.replace(/^\/clubstats(?:@\S+)?\s*/i, ""), msg.message_id);
+      if (cmd === "/clubstats") return showClubCareer(env, origin, chatId, userId, name, text.replace(/^\/clubstats(?:@\S+)?\s*/i, ""), msg.message_id);
   if (cmd === "/clubhelp") return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: msg.message_id, parse_mode: "HTML", text: clubHelpText() });
     if (cmd === "/play") return startClubMatch(env, chatId, userId, name, 5, msg.message_id);
     if (cmd === "/resume") return resumeClubMatch(env, origin, chatId);
@@ -386,6 +385,10 @@ export default {
     const svg = await renderMatchHudSvg(env, url.searchParams.get("chat") || "");
     return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
   }
+        if (url.pathname === "/img/clubstats") {
+    const svg = await renderClubStatsSvg(env, url.searchParams.get("user") || "", url.searchParams.get("q") || "");
+    return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+        }
     
          if (url.pathname === "/img/profile") {
         const svg = await renderProfileCardSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
