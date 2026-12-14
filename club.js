@@ -322,6 +322,68 @@ export async function handleClubCallback(env, origin, cb) {
   if (action === "daily") { await toast("Checking daily..."); return claimDaily(env, chatId, uid, name); }
   if (action === "scout") { await toast("Scouting..."); return runScout(env, origin, chatId, uid, name); }
   if (action === "xi") { await toast("Loading Playing XI..."); return showXiCard(env, origin, chatId, uid, name); }
+    if (action === "ord") {
+    await toast("Select 1st player");
+    const cards = await getUserCards(env, uid);
+    const xi = cards.filter((c) => c.xi_slot > 0).sort((a, b) => a.xi_slot - b.xi_slot);
+    const rows = [];
+    for (let i = 0; i < xi.length; i += 2) {
+      const r = [{ text: `#${xi[i].xi_slot} ${xi[i].card.name}`, callback_data: `cb:ord1:${uid}:${xi[i].xi_slot}` }];
+      if (xi[i + 1]) r.push({ text: `#${xi[i + 1].xi_slot} ${xi[i + 1].card.name}`, callback_data: `cb:ord1:${uid}:${xi[i + 1].xi_slot}` });
+      rows.push(r);
+    }
+    return tg(env, "sendMessage", {
+      chat_id: chatId, parse_mode: "HTML",
+      text: `🔀  <b>REORDER PLAYING XI</b>\n\nTap the <b>1st player</b> you want to move up or down:`,
+      reply_markup: { inline_keyboard: rows }
+    });
+  }
+
+  if (action === "ord1") {
+    await toast("Select 2nd player");
+    const s1 = parseInt(parts[3], 10);
+    const cards = await getUserCards(env, uid);
+    const xi = cards.filter((c) => c.xi_slot > 0).sort((a, b) => a.xi_slot - b.xi_slot);
+    const first = xi.find((c) => c.xi_slot === s1);
+    if (!first) return;
+    const others = xi.filter((c) => c.xi_slot !== s1);
+    const rows = [];
+    for (let i = 0; i < others.length; i += 2) {
+      const r = [{ text: `#${others[i].xi_slot} ${others[i].card.name}`, callback_data: `cb:ord2:${uid}:${s1}:${others[i].xi_slot}` }];
+      if (others[i + 1]) r.push({ text: `#${others[i + 1].xi_slot} ${others[i + 1].card.name}`, callback_data: `cb:ord2:${uid}:${s1}:${others[i + 1].xi_slot}` });
+      rows.push(r);
+    }
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: msgId, parse_mode: "HTML",
+      text: `🔀  <b>MOVING: #${s1} ${esc(first.card.name)}</b>\n\nNow tap the player to swap positions with:`,
+      reply_markup: { inline_keyboard: rows }
+    });
+  }
+
+  if (action === "ord2") {
+    const s1 = parseInt(parts[3], 10);
+    const s2 = parseInt(parts[4], 10);
+    const cards = await getUserCards(env, uid);
+    const p1 = cards.find((c) => c.xi_slot === s1);
+    const p2 = cards.find((c) => c.xi_slot === s2);
+    if (!p1 || !p2) return toast("Players not found!", true);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE club_cards SET xi_slot = ? WHERE uid = ? AND user_id = ?").bind(s2, p1.uid, uid),
+      env.DB.prepare("UPDATE club_cards SET xi_slot = ? WHERE uid = ? AND user_id = ?").bind(s1, p2.uid, uid)
+    ]);
+    await toast(`✅ Swapped #${s1} & #${s2}!`);
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: msgId, parse_mode: "HTML",
+      text: `✅  <b>Batting Order Updated!</b>\n\n• <b>#${s2}</b>  ${esc(p1.card.name)}\n• <b>#${s1}</b>  ${esc(p2.card.name)}`,
+      reply_markup: {
+        inline_keyboard: [[
+          { text: "🔀 Swap Another", callback_data: `cb:ord:${uid}` },
+          { text: "🖼️ View Updated XI", callback_data: `cb:xi:${uid}` }
+        ]]
+      }
+    });
+                                                                                                                                       }
+      
   if (action === "help") {
     await toast("Commands");
     return tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: clubHelpText() });
