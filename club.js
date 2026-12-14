@@ -807,71 +807,148 @@ export async function renderClubHubSvg(env, userId) {
 </svg>`;
 }
 
-export async function showClubCareer(env, chatId, userId, firstName, query = "", replyToId = null) {
+export async function showClubCareer(env, origin, chatId, userId, firstName, query = "", replyToId = null) {
   const { user } = await ensureClubUser(env, userId, firstName);
   const cards = await getUserCards(env, userId);
-  const q = String(query || "").trim().toLowerCase();
+  const q = String(query || "").trim();
 
   if (q) {
-    const m = cards.find((c) => c.card.name.toLowerCase().includes(q));
+    const m = cards.find((c) => c.card.name.toLowerCase().includes(q.toLowerCase()));
     if (!m) {
       return tg(env, "sendMessage", {
         chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML",
-        text: `❌ No player matching <b>${esc(query)}</b> found in <b>${esc(user.club_name)}</b>.`
+        text: `❌ No player matching <b>${esc(q)}</b> found in <b>${esc(user.club_name)}</b>.`
       });
     }
-    const p = m.card;
-    const status = m.xi_slot > 0 ? `Playing XI (#${m.xi_slot})` : "Bench Reserve";
-    const runs = m.runs || 0, bf = m.balls_faced || 0, outs = m.outs || 0;
-    const fours = m.fours || 0, sixes = m.sixes || 0, hs = m.high_score || 0;
-    const wkts = m.wickets || 0, bb = m.balls_bowled || 0, rc = m.runs_conceded || 0;
+    const png = cardPngUrl(origin, `/img/clubstats?user=${encodeURIComponent(userId)}&q=${encodeURIComponent(q)}&t=${Date.now()}`);
+    const cap = `📊  <b>${esc(m.card.name.toUpperCase())}</b>  ·  <i>${esc(user.club_name)}</i>\n<i>Career Batting &amp; Bowling Dossier</i>`;
+    return sendCardPhoto(env, chatId, png, cap, null, cap, replyToId);
+  }
 
+  const png = cardPngUrl(origin, `/img/clubstats?user=${encodeURIComponent(userId)}&t=${Date.now()}`);
+  const cap = `📈  <b>${esc(user.club_name.toUpperCase())}  ·  CLUB CAREER</b>\n<i>Tip: Type <code>/clubstats playername</code> for an individual player's visual stat card.</i>`;
+  return sendCardPhoto(env, chatId, png, cap, null, cap, replyToId);
+}
+
+export async function renderClubStatsSvg(env, userId, query = "") {
+  const u = await env.DB.prepare("SELECT * FROM club_users WHERE user_id = ?").bind(userId).first();
+  if (!u) return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="440"><rect width="800" height="440" fill="#08090D"/></svg>`;
+  const cards = await getUserCards(env, userId);
+  const q = String(query || "").trim().toLowerCase();
+
+  // INDIVIDUAL PLAYER VISUAL STAT CARD (800x480)
+  if (q) {
+    const m = cards.find((c) => c.card.name.toLowerCase().includes(q)) || cards[0];
+    if (!m) return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480"><rect width="800" height="480" fill="#08090D"/></svg>`;
+    const p = m.card;
+    const status = m.xi_slot > 0 ? `PLAYING XI #${m.xi_slot}` : "BENCH RESERVE";
+    const runs = m.runs || 0, bf = m.balls_faced || 0, outs = m.outs || 0;
+    const f4 = m.fours || 0, f6 = m.sixes || 0, hs = m.high_score || 0;
+    const wkts = m.wickets || 0, bb = m.balls_bowled || 0, rc = m.runs_conceded || 0;
     const batAvg = outs > 0 ? (runs / outs).toFixed(1) : runs > 0 ? `${runs}.0*` : "—";
     const sr = bf > 0 ? ((runs / bf) * 100).toFixed(1) : "—";
     const ovStr = `${Math.floor(bb / 6)}.${bb % 6}`;
     const econ = bb > 0 ? ((rc / bb) * 6).toFixed(2) : "—";
     const bwlAvg = wkts > 0 ? (rc / wkts).toFixed(1) : "—";
 
-    const text =
-      `📊  <b>${esc(p.name.toUpperCase())}</b>\n` +
-      `<i>${esc(user.club_name)}  ·  ${status}  ·  OVR ${p.ovr}${m.upgrade ? ` (+${m.upgrade})` : ""}</i>\n\n` +
-      `⭐  <b>Ratings:</b>  BAT ${p.bat}  ·  BWL ${p.bwl}  ·  CLT ${p.clutch}\n` +
-      `🏟️  <b>Matches:</b>  ${m.matches || 0}   ·   🏅 <b>POTM:</b>  ${m.potm || 0}\n\n` +
-      `🏏  <b>BATTING CAREER</b>\n` +
-      `Runs: <b>${runs}</b>  (${bf}b)   ·   HS: <b>${hs}</b>\n` +
-      `Avg: <b>${batAvg}</b>   ·   SR: <b>${sr}</b>\n` +
-      `Fours: <b>${fours}</b>   ·   Sixes: <b>${sixes}</b>\n\n` +
-      `⚾  <b>BOWLING CAREER</b>\n` +
-      `Wickets: <b>${wkts}</b>   ·   Overs: <b>${ovStr}</b>\n` +
-      `Econ: <b>${econ}</b>   ·   Avg: <b>${bwlAvg}</b>`;
+    const bar = (x, y, lbl, val, col) => {
+      const w = Math.round((Math.min(100, val) / 100) * 180);
+      return `<text x="${x}" y="${y}" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900">${lbl} ${val}</text>` +
+             `<rect x="${x}" y="${y + 8}" width="180" height="8" rx="4" fill="#1E2230"/>` +
+             `<rect x="${x}" y="${y + 8}" width="${w}" height="8" rx="4" fill="${col}"/>`;
+    };
 
-    return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML", text });
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#141722"/><stop offset="100%" stop-color="#07080C"/></linearGradient>
+    <radialGradient id="gl" cx="18%" cy="20%" r="65%"><stop offset="0%" stop-color="#D4AF37" stop-opacity="0.22"/><stop offset="100%" stop-color="#07080C" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="800" height="480" fill="url(#bg)"/><rect width="800" height="480" fill="url(#gl)"/>
+  <rect x="16" y="16" width="768" height="448" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.55" stroke-width="1.8"/>
+
+  <circle cx="96" cy="96" r="46" fill="#131724" stroke="#D4AF37" stroke-width="2.5"/>
+  <text x="96" y="92" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="900" letter-spacing="2" text-anchor="middle">OVR</text>
+  <text x="96" y="122" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="30" font-weight="900" text-anchor="middle">${p.ovr}</text>
+
+  <text x="166" y="76" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="30" font-weight="900">${esc(p.name.toUpperCase())}</text>
+  <text x="166" y="102" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="900" letter-spacing="2">${esc(u.club_name.toUpperCase())}  ·  ${status}  ·  ${esc(p.role)} (${esc(p.nat)})</text>
+  <text x="166" y="130" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800">MATCHES: ${m.matches || 0}    ·    POTM AWARDS: ${m.potm || 0}</text>
+
+  ${bar(46, 174, "BATTING", p.bat, "#38BDF8")}
+  ${bar(310, 174, "BOWLING", p.bwl, "#34D399")}
+  ${bar(574, 174, "CLUTCH", p.clutch, "#D4AF37")}
+
+  <rect x="42" y="216" width="346" height="218" rx="14" fill="#10131D" stroke="#38BDF8" stroke-opacity="0.4"/>
+  <text x="62" y="246" fill="#38BDF8" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="900" letter-spacing="3">BATTING CAREER</text>
+  <line x1="62" y1="258" x2="368" y2="258" stroke="#FFFFFF" stroke-opacity="0.08"/>
+  <text x="62" y="294" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800">RUNS (BALLS)</text>
+  <text x="368" y="294" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" text-anchor="end">${runs} (${bf})</text>
+  <text x="62" y="330" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800">HIGH SCORE</text>
+  <text x="368" y="330" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" text-anchor="end">${hs}</text>
+  <text x="62" y="366" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800">AVG  /  STRIKE RATE</text>
+  <text x="368" y="366" fill="#38BDF8" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" text-anchor="end">${esc(batAvg)}  /  ${esc(sr)}</text>
+  <text x="62" y="402" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800">FOURS  /  SIXES</text>
+  <text x="368" y="402" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" text-anchor="end">${f4}  /  ${f6}</text>
+
+  <rect x="412" y="216" width="346" height="218" rx="14" fill="#10131D" stroke="#34D399" stroke-opacity="0.4"/>
+  <text x="432" y="246" fill="#34D399" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="900" letter-spacing="3">BOWLING CAREER</text>
+  <line x1="432" y1="258" x2="738" y2="258" stroke="#FFFFFF" stroke-opacity="0.08"/>
+  <text x="432" y="294" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800">WICKETS</text>
+  <text x="738" y="294" fill="#34D399" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" text-anchor="end">${wkts}</text>
+  <text x="432" y="330" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800">OVERS BOWLED</text>
+  <text x="738" y="330" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" text-anchor="end">${ovStr}</text>
+  <text x="432" y="366" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800">ECONOMY</text>
+  <text x="738" y="366" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" text-anchor="end">${esc(econ)}</text>
+  <text x="432" y="402" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="800">BOWLING AVG</text>
+  <text x="738" y="402" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" text-anchor="end">${esc(bwlAvg)}</text>
+</svg>`;
   }
 
-  const played = (user.wins || 0) + (user.losses || 0);
-  const winPct = played ? Math.round((user.wins / played) * 100) : 0;
+  // CLUB OVERVIEW VISUAL CARD (800x440)
+  const played = (u.wins || 0) + (u.losses || 0);
+  const winPct = played ? Math.round((u.wins / played) * 100) : 0;
   const totRuns = cards.reduce((s, c) => s + (c.runs || 0), 0);
   const totWkts = cards.reduce((s, c) => s + (c.wickets || 0), 0);
-  const tot4s = cards.reduce((s, c) => s + (c.fours || 0), 0);
-  const tot6s = cards.reduce((s, c) => s + (c.sixes || 0), 0);
-
+  const tot4 = cards.reduce((s, c) => s + (c.fours || 0), 0);
+  const tot6 = cards.reduce((s, c) => s + (c.sixes || 0), 0);
   const topBat = [...cards].sort((a, b) => (b.runs || 0) - (a.runs || 0))[0];
   const topBwl = [...cards].sort((a, b) => (b.wickets || 0) - (a.wickets || 0))[0];
   const topPotm = [...cards].sort((a, b) => (b.potm || 0) - (a.potm || 0))[0];
 
-  const batSr = topBat?.balls_faced ? ` · SR ${Math.round((topBat.runs / topBat.balls_faced) * 100)}` : "";
-  const bwlEc = topBwl?.balls_bowled ? ` · Econ ${((topBwl.runs_conceded / topBwl.balls_bowled) * 6).toFixed(2)}` : "";
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="440" viewBox="0 0 800 440">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#141722"/><stop offset="100%" stop-color="#07080C"/></linearGradient>
+    <radialGradient id="gl" cx="50%" cy="15%" r="70%"><stop offset="0%" stop-color="#D4AF37" stop-opacity="0.22"/><stop offset="100%" stop-color="#07080C" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="800" height="440" fill="url(#bg)"/><rect width="800" height="440" fill="url(#gl)"/>
+  <rect x="16" y="16" width="768" height="408" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.55" stroke-width="1.8"/>
 
-  const text =
-    `📈  <b>CLUB CAREER  ·  ${esc(user.club_name.toUpperCase())}</b>\n\n` +
-    `🏆  <b>Record:</b>  ${user.wins}W – ${user.losses}L  (${winPct}% Win Rate)\n` +
-    `🏏  <b>Total Runs:</b>  ${totRuns}   ·   <b>Boundaries:</b>  ${tot4s}×4  /  ${tot6s}×6\n` +
-    `⚾  <b>Total Wickets:</b>  ${totWkts}\n\n` +
-    `👑  <b>Top Scorer:</b>  ${topBat?.runs ? `${esc(topBat.card.name)} (${topBat.runs}r${batSr})` : "None yet"}\n` +
-    `🎯  <b>Top Bowler:</b>  ${topBwl?.wickets ? `${esc(topBwl.card.name)} (${topBwl.wickets}w${bwlEc})` : "None yet"}\n` +
-    `🏅  <b>Most POTMs:</b>  ${topPotm?.potm ? `${esc(topPotm.card.name)} (${topPotm.potm}×)` : "None yet"}\n\n` +
-    `<i>Tip: Type <code>/clubstats playername</code> for full player Avg, SR, 4s/6s &amp; Econ.</i>`;
+  <text x="44" y="58" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing="3">CRICKET CLUB  ·  CAREER DOSSIER</text>
+  <text x="44" y="102" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="36" font-weight="900">${esc(u.club_name.toUpperCase())}</text>
+  <text x="756" y="96" fill="#34D399" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="900" text-anchor="end">${u.wins}W – ${u.losses}L  (${winPct}%)</text>
+  <line x1="44" y1="122" x2="756" y2="122" stroke="#D4AF37" stroke-opacity="0.28"/>
 
-  return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, parse_mode: "HTML", text });
-        }
-      
+  <rect x="44" y="144" width="222" height="92" rx="12" fill="#10131D" stroke="#38BDF8" stroke-opacity="0.35"/>
+  <text x="155" y="174" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" letter-spacing="2" text-anchor="middle">TOTAL RUNS</text>
+  <text x="155" y="216" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="34" font-weight="900" text-anchor="middle">${totRuns}</text>
+
+  <rect x="289" y="144" width="222" height="92" rx="12" fill="#10131D" stroke="#34D399" stroke-opacity="0.35"/>
+  <text x="400" y="174" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" letter-spacing="2" text-anchor="middle">TOTAL WICKETS</text>
+  <text x="400" y="216" fill="#34D399" font-family="Arial,Helvetica,sans-serif" font-size="34" font-weight="900" text-anchor="middle">${totWkts}</text>
+
+  <rect x="534" y="144" width="222" height="92" rx="12" fill="#10131D" stroke="#D4AF37" stroke-opacity="0.45"/>
+  <text x="645" y="174" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" letter-spacing="2" text-anchor="middle">BOUNDARIES</text>
+  <text x="645" y="216" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="28" font-weight="900" text-anchor="middle">${tot4}x4  /  ${tot6}x6</text>
+
+  <rect x="44" y="256" width="712" height="136" rx="14" fill="#10131D" stroke="#D4AF37" stroke-opacity="0.25"/>
+  <text x="66" y="294" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900">TOP SCORER</text>
+  <text x="734" y="294" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" text-anchor="end">${topBat?.runs ? `${esc(topBat.card.name)}  (${topBat.runs} runs)` : "None yet"}</text>
+  <text x="66" y="332" fill="#34D399" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900">TOP WICKET-TAKER</text>
+  <text x="734" y="332" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" text-anchor="end">${topBwl?.wickets ? `${esc(topBwl.card.name)}  (${topBwl.wickets} wkts)` : "None yet"}</text>
+  <text x="66" y="370" fill="#38BDF8" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900">MOST POTM AWARDS</text>
+  <text x="734" y="370" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" text-anchor="end">${topPotm?.potm ? `${esc(topPotm.card.name)}  (${topPotm.potm}x)` : "None yet"}</text>
+</svg>`;
+    }
+    
