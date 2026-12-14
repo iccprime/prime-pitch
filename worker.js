@@ -4,6 +4,8 @@ import { renderProfileCardSvg, renderRankingsCardSvg, buildRankingsCaption, rank
 import { startHilo, handleHiloCallback, endHilo, renderHiloSvg, HILO_TABLE_SQL } from "./hilo.js";
 import { startClash, nextClashBall, handleClashCallback, endClash, renderClashSvg, CLASH_TABLE_SQL, CLASH_HIST_SQL } from "./clash.js";
 import { CLUB_SQLS, CLUB_MIGRATIONS, showClubHub, claimDaily, runScout, showXiCard, showBench, autoSetXi, renameClub, clubHelpText, handleClubCallback, renderClubCardSvg, renderClubXiSvg, renderClubHubSvg, showClubCareer, renderClubStatsSvg } from "./club.js";
+import { CLUB_MATCH_SQLS, startClubMatch, resumeClubMatch, forfeitClubMatch, handleClubMatchCallback, renderMilestoneSvg, renderMatchHudSvg } from "./club_match.js";
+import { CLUB_SHOP_SQLS, showClubShop, showClubMarket, startClubTrade, handleClubShopCallback, renderClubShopSvg } from "./club_shop.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 
