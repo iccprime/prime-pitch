@@ -11,6 +11,25 @@ export const CLUB_MATCH_SQLS = [
   )`
 ];
 
+const AUTO_MIGRATIONS = [
+  "ALTER TABLE club_cards ADD COLUMN balls_faced INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN fours INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN sixes INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN outs INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN high_score INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN balls_bowled INTEGER DEFAULT 0",
+  "ALTER TABLE club_cards ADD COLUMN runs_conceded INTEGER DEFAULT 0"
+];
+
+let _migRan = false;
+async function ensureCardCols(env) {
+  if (_migRan) return;
+  for (const q of AUTO_MIGRATIONS) {
+    try { await env.DB.prepare(q).run(); } catch {}
+  }
+  _migRan = true;
+}
+
 const BAT_TACTICS = [
   { id: 0, name: "Defensive", ico: "🧱" },
   { id: 1, name: "Rotate", ico: "🔄" },
@@ -27,13 +46,12 @@ const BWL_TACTICS = [
   { id: 4, name: "Variation", ico: "🃏" }
 ];
 
-// Strictly Zero-Sum 5x5 Matrix [bat][bwl] (Pace & Spin friendly)
 const MATRIX = [
-  [-1, -2,  0,  2,  1], // Defensive
-  [ 2, -2,  1,  0, -1], // Rotate
-  [ 0,  1, -1, -2,  2], // Balanced
-  [ 1,  2,  1, -2, -2], // Aggressive
-  [-2,  1, -1,  2,  0]  // All-Out
+  [-1, -2,  0,  2,  1],
+  [ 2, -2,  1,  0, -1],
+  [ 0,  1, -1, -2,  2],
+  [ 1,  2,  1, -2, -2],
+  [-2,  1, -1,  2,  0]
 ];
 
 const PITCHES = {
@@ -45,6 +63,13 @@ const PITCHES = {
   overcast: { name: "Overcast Swing", ico: "🌧️", pace: 7, spin: -1, bat: -3 }
 };
 
+const FORMAT_REWARDS = {
+  2:  { win: 80,  lose: 30,  dom: 30,  solid: 15, close: 10 },
+  5:  { win: 140, lose: 50,  dom: 50,  solid: 25, close: 15 },
+  10: { win: 220, lose: 80,  dom: 80,  solid: 40, close: 25 },
+  20: { win: 350, lose: 120, dom: 120, solid: 60, close: 35 }
+};
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const shortName = (n, max = 14) => {
   const parts = String(n || "").trim().split(/\s+/);
@@ -52,8 +77,6 @@ const shortName = (n, max = 14) => {
   return s.slice(0, max);
 };
 const fmtOv = (balls) => `${Math.floor(balls / 6)}.${balls % 6}`;
-const padR = (s, n) => String(s).slice(0, n).padEnd(n, " ");
-const padL = (s, n) => String(s).slice(0, n).padStart(n, " ");
 
 async function delMsg(env, chatId, msgId) {
   if (!msgId) return;
@@ -82,7 +105,7 @@ function makeInnings(batTeam, bwlTeam, isSO = false) {
     maxWkts: isSO ? 2 : 10,
     striker: 0, nonStriker: 1, nextBat: 2,
     bowlerIdx: -1, lastBowler: -1,
-    step: "bwl", // bwl -> w_tac -> b_tac
+    step: "bwl",
     batPick: null, bwlPick: null,
     curBalls: [], lastComm: [], streakW: 0,
     part: { runs: 0, balls: 0, m50: false, m100: false }
@@ -105,10 +128,11 @@ function getAvailBowlers(s, team, lastBowler) {
 
 function phaseName(s, inn) {
   if (s.isSuperOver) return `Super Over #${s.soNum}`;
-  const pct = (inn.over + 1) / s.overs;
-  if (pct <= 0.3) return "Powerplay";
-  if (pct >= 0.75) return "Death Overs";
-  return "Middle Overs";
+  const ov = inn.over + 1;
+  if (s.overs <= 2) return ov <= 1 ? "Opening Over" : "Final Over";
+  if (s.overs <= 5) return ov <= 2 ? "Powerplay" : ov === 3 ? "Middle Over" : "Death Overs";
+  if (s.overs <= 10) return ov <= 3 ? "Powerplay" : ov <= 7 ? "Middle Overs" : "Death Overs";
+  return ov <= 6 ? "Powerplay" : ov <= 15 ? "Middle Overs" : "Death Overs";
 }
 
 function simSingleBall(s, inn, batT, bwlT) {
@@ -127,6 +151,8 @@ function simSingleBall(s, inn, batT, bwlT) {
   const miles = [];
   let outcome = "0";
   let comm = "";
+  let rScored = 0;
+  let isWkt = false;
 
   batter.balls++;
   bowler.bBalls++;
@@ -135,13 +161,14 @@ function simSingleBall(s, inn, batT, bwlT) {
   const ovTag = `${inn.over}.${inn.ballInOver}`;
 
   if (Math.random() < wktProb) {
+    isWkt = true;
     inn.wkts++;
     batter.out = true;
     bowler.wkts++;
     inn.streakW++;
     outcome = "W";
-    const how = ["Clean bowled!", "Caught in the deep!", "Edged & taken!", "Plumb LBW!", "Skied up!"][Math.floor(Math.random() * 5)];
-    comm = `${ovTag} ${shortName(bowler.name, 10)} to ${shortName(batter.name, 10)}: <b>OUT!</b> ${how}`;
+    const how = ["Clean bowled!", "Caught in the deep!", "Edged & taken!", "Plumb LBW!", "Skied straight up!"][Math.floor(Math.random() * 5)];
+    comm = `${ovTag}  ${shortName(bowler.name, 11)} to ${shortName(batter.name, 11)} — <b>OUT!</b> ${how}`;
 
     if (!s.isSuperOver) {
       if (inn.streakW === 3) miles.push({ title: "HAT-TRICK!", player: bowler.name, stat: `${bowler.wkts}/${bowler.conc}`, club: bwlTeam.club, color: "#FF4D6D" });
@@ -159,6 +186,7 @@ function simSingleBall(s, inn, batT, bwlT) {
     else if (rRoll > 0.56) r = 2;
     else if (rRoll > 0.28) r = 1;
 
+    rScored = r;
     inn.runs += r;
     batter.runs += r;
     bowler.conc += r;
@@ -167,8 +195,8 @@ function simSingleBall(s, inn, batT, bwlT) {
     if (r === 6) batter.sixes++;
     outcome = String(r);
 
-    const desc = r === 6 ? "<b>SIX!</b>" : r === 4 ? "<b>FOUR!</b>" : r === 2 ? "2 runs" : r === 1 ? "1 run" : "Dot ball";
-    comm = `${ovTag} ${shortName(bowler.name, 10)} to ${shortName(batter.name, 10)}: ${desc}`;
+    const desc = r === 6 ? "<b>SIX!</b> Launched into the stands!" : r === 4 ? "<b>FOUR!</b> Cracked through the gap!" : r === 2 ? "2 runs" : r === 1 ? "1 run" : "Dot ball";
+    comm = `${ovTag}  ${shortName(bowler.name, 11)} to ${shortName(batter.name, 11)} — ${desc}`;
 
     if (!s.isSuperOver) {
       if (batter.runs >= 50 && !batter.m50) { batter.m50 = true; miles.push({ title: "HALF-CENTURY!", player: batter.name, stat: `${batter.runs} (${batter.balls})`, club: batTeam.club, color: "#38BDF8" }); }
@@ -181,7 +209,7 @@ function simSingleBall(s, inn, batT, bwlT) {
   inn.curBalls.push(outcome);
   s.lastBalls = [...inn.curBalls];
   inn.lastComm.push(comm);
-  return { outcome, miles, adv };
+  return { outcome, miles, adv, rScored, isWkt };
 }
 
 function finishOver(inn) {
@@ -196,6 +224,7 @@ function finishOver(inn) {
   [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
 }
 
+// Clean, zero-<pre> broadcast caption (stays well under Telegram's 1024-char photo caption cap)
 function buildLiveCaption(s, banner = "") {
   const inn = s.inn;
   const batT = s[inn.bat];
@@ -205,57 +234,35 @@ function buildLiveCaption(s, banner = "") {
   const ballsBowled = inn.over * 6 + inn.ballInOver;
   const ballsLeft = Math.max(0, ovLimit * 6 - ballsBowled);
   const crr = ballsBowled > 0 ? ((inn.runs / ballsBowled) * 6).toFixed(2) : "0.00";
-  const proj = ballsBowled > 0 ? Math.round((inn.runs / ballsBowled) * ovLimit * 6) : ovLimit * 8;
 
   const p1 = batT.xi[inn.striker];
   const p2 = batT.xi[inn.nonStriker];
-  const batRow = (p, onStrike) => {
-    const sr = p.balls ? Math.round((p.runs / p.balls) * 100) : 0;
-    return `${onStrike ? "▸" : " "}${padR(shortName(p.name, 12), 12)} ${padL(p.runs, 3)} ${padL(p.balls, 2)} ${padL(p.fours, 2)} ${padL(p.sixes, 2)} ${padL(sr, 3)}`;
-  };
-  const batTable =
-    `BATTER         R  B 4s 6s  SR\n` +
-    `${batRow(p1, true)}\n` +
-    `${batRow(p2, false)}`;
-
-  const bowled = bwlT.xi.map((p, i) => ({ p, i })).filter((x) => x.p.bBalls > 0 || x.i === inn.bowlerIdx);
-  const bwlRow = (p, active) => {
-    const econ = p.bBalls ? ((p.conc / p.bBalls) * 6).toFixed(1) : "0.0";
-    return `${active ? "▸" : " "}${padR(shortName(p.name, 13), 13)} ${padL(fmtOv(p.bBalls), 3)} ${padL(p.conc, 3)} ${padL(p.wkts, 2)} ${padL(econ, 4)}`;
-  };
-  const topBwls = bowled.slice(-2);
-  const bwlTable = topBwls.length
-    ? `BOWLER          O   R  W ECON\n` + topBwls.map((x) => bwlRow(x.p, x.i === inn.bowlerIdx)).join("\n")
-    : `BOWLER          O   R  W ECON\n Waiting for bowler...`;
+  const rateLine = s.target
+    ? `🎯  <b>Target ${s.target}</b>  ·  Need <b>${Math.max(0, s.target - inn.runs)}</b> off <b>${ballsLeft}b</b>`
+    : `⚡  <b>CRR:</b> ${crr}  ·  🤝  <b>Stand:</b> ${inn.part.runs} (${inn.part.balls})`;
 
   const commBlock = inn.lastComm?.length
-    ? `\n<blockquote expandable>🎙️ <b>Last Over (tap to expand)</b>\n${inn.lastComm.slice(-6).join("\n")}</blockquote>`
+    ? `\n<blockquote expandable>🎙️ <b>Last Over Commentary (tap to expand)</b>\n${inn.lastComm.slice(-6).join("\n")}</blockquote>`
     : "";
-
-  const rateLine = s.target
-    ? `⚡ <b>CRR:</b> ${crr}  ·  🎯 <b>Need ${Math.max(0, s.target - inn.runs)}</b> off <b>${ballsLeft}b</b>`
-    : `⚡ <b>CRR:</b> ${crr}  ·  📈 <b>Projected:</b> ${proj}`;
 
   let prompt = "";
   if (banner) {
     prompt = `\n\n${banner}`;
   } else if (inn.step === "bwl") {
-    prompt = `\n\n⚾ <b>${esc(bwlT.name)}</b> (${esc(bwlT.club)}), pick bowler for <b>Over ${inn.over + 1}</b>:`;
+    prompt = `\n\n⚾  <b>${esc(bwlT.name)}</b> (${esc(bwlT.club)}) — Pick bowler for <b>Over ${inn.over + 1}</b>:`;
   } else if (inn.step === "w_tac") {
     const bwl = bwlT.xi[inn.bowlerIdx];
     const lbl = s.isSuperOver ? `SO Ball ${inn.ballInOver + 1}/6` : `Over ${inn.over + 1}`;
-    prompt = `\n\n⚾ <b>${esc(bwl.name)}</b> (${lbl})\n🔒 <b>${esc(bwlT.name)}</b> — Select Bowling Plan:`;
+    prompt = `\n\n⚾  <b>${esc(bwl.name)}</b> ready (${lbl})\n🔒  <b>${esc(bwlT.name)}</b> — Select Bowling Plan:`;
   } else if (inn.step === "b_tac") {
     const lbl = s.isSuperOver ? `SO Ball ${inn.ballInOver + 1}/6` : `Over ${inn.over + 1}`;
-    prompt = `\n\n🔒 Bowling Plan Locked (${lbl})\n🏏 <b>${esc(batT.name)}</b> — Select Batting Intent:`;
+    prompt = `\n\n🔒  Bowling Plan Locked (${lbl})\n🏏  <b>${esc(batT.name)}</b> — Select Batting Intent:`;
   }
 
   return (
-    `🏏 <b>${s.isSuperOver ? `Super Over #${s.soNum}` : `Innings ${s.innNum}`}  ·  ${phaseName(s, inn)}</b>  <i>(${pitch.ico} ${pitch.name})</i>\n` +
-    `${rateLine}\n\n` +
-    `<pre>${batTable}</pre>\n` +
-    `🤝 <b>Stand:</b> ${inn.part.runs} (${inn.part.balls})\n\n` +
-    `<pre>${bwlTable}</pre>` +
+    `🏏  <b>${esc(batT.club)}:  ${inn.runs}/${inn.wkts}</b>  <i>(${inn.over}.${inn.ballInOver}/${ovLimit} ov  ·  ${phaseName(s, inn)})</i>\n` +
+    `${pitch.ico}  <i>${pitch.name}</i>   ·   ${rateLine}\n\n` +
+    `▸ <b>${esc(shortName(p1.name, 14))}</b>  ${p1.runs}*(${p1.balls})   |   ${esc(shortName(p2.name, 14))}  ${p2.runs}(${p2.balls})` +
     `${commBlock}${prompt}`
   );
 }
@@ -291,8 +298,7 @@ function matchKb(s) {
   return { inline_keyboard: rows };
 }
 
-// Sends NEW Broadcast Graphic + Scorecard FIRST, then deletes old message safely
-async function postFreshOverMsg(env, origin, chatId, s, banner = "", kb = null) {
+async function postFreshOverMsg(env, origin, chatId, s, banner = "", kb = null, keepOld = false) {
   const oldId = s.msgId;
   const cap = buildLiveCaption(s, banner);
   const png = cardPngUrl(origin, `/img/clubmatch?chat=${encodeURIComponent(chatId)}&t=${Date.now()}`);
@@ -306,7 +312,7 @@ async function postFreshOverMsg(env, origin, chatId, s, banner = "", kb = null) 
     s.msgId = sent.result.message_id;
     s.msgIsPhoto = isPhoto;
     await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
-    if (oldId && oldId !== s.msgId) await delMsg(env, chatId, oldId);
+    if (!keepOld && oldId && oldId !== s.msgId) await delMsg(env, chatId, oldId);
   }
 }
 
@@ -320,6 +326,7 @@ async function editLiveMsg(env, chatId, s, banner = "", kb = null) {
 }
 
 export async function startClubMatch(env, chatId, userId, firstName, overs = 5, replyToId = null) {
+  await ensureCardCols(env);
   const ex = await env.DB.prepare("SELECT * FROM club_matches WHERE chat_id = ?").bind(chatId).first();
   if (ex && Date.now() - ex.updated_at < 20 * 60 * 1000) {
     return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: replyToId, text: "⚠️ A Cricket Club match is already active! Use /resume or /forfeit." });
@@ -336,7 +343,8 @@ export async function startClubMatch(env, chatId, userId, firstName, overs = 5, 
     home: { uid: userId, name: firstName, club: user.club_name, xi },
     away: null, innNum: 1, isSuperOver: false, soNum: 0,
     target: null, inn1: null, inn2: null, inn: null,
-    lastBalls: [], tacLog: [], msgId: null, msgIsPhoto: false
+    lastBalls: [], tacLog: [], overLog: [], breakInfo: null, ft: null,
+    msgId: null, msgIsPhoto: false
   };
 
   const sent = await tg(env, "sendMessage", {
@@ -362,6 +370,13 @@ export async function resumeClubMatch(env, origin, chatId) {
   const row = await env.DB.prepare("SELECT * FROM club_matches WHERE chat_id = ?").bind(chatId).first();
   if (!row) return tg(env, "sendMessage", { chat_id: chatId, text: "No active Cricket Club match. Type /play to start!" });
   const s = JSON.parse(row.state_json);
+  if (s.phase === "innings_break") {
+    return tg(env, "sendMessage", {
+      chat_id: chatId, parse_mode: "HTML",
+      text: `🔔  <b>INNINGS BREAK</b> — Target: <b>${s.target}</b>. Tap below to start 2nd Innings:`,
+      reply_markup: { inline_keyboard: [[{ text: "🏏 Start 2nd Innings", callback_data: `cm:nextinn:${s.id}` }]] }
+    });
+  }
   if (s.phase !== "live") return tg(env, "sendMessage", { chat_id: chatId, text: "Match is still in setup! Use the buttons above or /forfeit." });
   return postFreshOverMsg(env, origin, chatId, s, "", matchKb(s));
 }
@@ -375,72 +390,235 @@ export async function forfeitClubMatch(env, chatId, userId, name) {
   return tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `🏳️ Cricket Club match ended by <b>${esc(name)}</b>.` });
 }
 
-// Pure-JS Native PDF 1.4 Generator
+function calcMatchRewards(s, winnerTeam, i1, i2, t2) {
+  const rw = FORMAT_REWARDS[s.overs] || FORMAT_REWARDS[5];
+  let marginBonus = rw.close;
+  let marginLabel = "Close Win";
+  let loseBonus = 0;
+  let loseLabel = "Match Fee";
+
+  if (s.isSuperOver) {
+    marginBonus = rw.solid; marginLabel = "Super Over Thriller";
+    loseBonus = rw.close; loseLabel = "Fighting Spirit";
+  } else if (winnerTeam.uid === t2.uid) {
+    const wLeft = 10 - i2.wkts;
+    if (wLeft >= 8) { marginBonus = rw.dom; marginLabel = "Dominant Margin"; }
+    else if (wLeft >= 5) { marginBonus = rw.solid; marginLabel = "Solid Margin"; }
+    else {
+      marginBonus = rw.close; marginLabel = "Clutch Chase";
+      if (wLeft <= 2) { loseBonus = rw.close; loseLabel = "Close Fight"; }
+    }
+  } else {
+    const rDiff = Math.max(0, i1.runs - i2.runs);
+    const rpo = rDiff / Math.max(1, s.overs);
+    if (rpo >= 4) { marginBonus = rw.dom; marginLabel = "Dominant Margin"; }
+    else if (rpo >= 2) { marginBonus = rw.solid; marginLabel = "Solid Margin"; }
+    else {
+      marginBonus = rw.close; marginLabel = "Tight Defence";
+      if (rpo <= 1.2) { loseBonus = rw.close; loseLabel = "Close Fight"; }
+    }
+  }
+  return {
+    winBase: rw.win, marginBonus, marginLabel, winTotal: rw.win + marginBonus,
+    loseBase: rw.lose, loseBonus, loseLabel, loseTotal: rw.lose + loseBonus
+  };
+}
+
+// =========================================================================
+// LUXURY 3-PAGE DARK OBSIDIAN & GOLD VECTOR PDF DOSSIER (Pure PDF 1.4)
+// =========================================================================
 function pdfEsc(str) {
   return String(str || "").replace(/[^\x20-\x7E]/g, "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 }
 
-function buildMatchPdfBytes(s, winnerClub, potm) {
-  const pages = [];
-  const p1 = [];
-  let y = 785;
-  const line = (arr, txt, size = 10, bold = false, x = 42) => {
-    arr.push(`BT /${bold ? "F2" : "F1"} ${size} Tf ${x} ${y} Td (${pdfEsc(txt)}) Tj ET`);
-    y -= size + 5;
+function buildMatchPdfBytes(s, winnerClub, potm, marginText, rew) {
+  const C = {
+    bg:    "0.043 0.051 0.078",
+    card:  "0.082 0.098 0.145",
+    rowA:  "0.068 0.082 0.122",
+    rowB:  "0.098 0.114 0.165",
+    gold:  "0.831 0.686 0.216",
+    white: "1 1 1",
+    slate: "0.600 0.655 0.740",
+    sky:   "0.220 0.741 0.973",
+    green: "0.204 0.827 0.600",
+    red:   "0.945 0.278 0.420"
   };
 
-  line(p1, "PRIME PITCH - OFFICIAL CRICKET CLUB SCORECARD", 15, true);
-  line(p1, `${s.home.club.toUpperCase()} (${s.home.name})  vs  ${s.away.club.toUpperCase()} (${s.away.name})`, 10, false);
-  line(p1, `FORMAT: ${s.overs} Overs   |   PITCH: ${PITCHES[s.pitch]?.name || "Sporting"}`, 10, false);
-  y -= 6;
-  line(p1, `WINNER: ${winnerClub.toUpperCase()}   |   POTM: ${potm.name} (${potm.runs}r, ${potm.wkts}w)`, 11, true);
-  y -= 10;
+  const startPage = (subtitle) => {
+    const ops = [];
+    ops.push(`${C.bg} rg 0 0 595 842 re f`);
+    ops.push(`${C.gold} RG 1.4 w 18 18 559 806 re S`);
+    ops.push(`${C.card} rg 28 754 539 60 re f`);
+    ops.push(`${C.gold} rg 28 810 539 4 re f`);
+    ops.push(`${C.gold} rg BT /F2 14 Tf 42 786 Td (PRIME PITCH  -  OFFICIAL CRICKET CLUB DOSSIER) Tj ET`);
+    ops.push(`${C.slate} rg BT /F1 9 Tf 42 766 Td (${pdfEsc(subtitle)}) Tj ET`);
+    return ops;
+  };
 
-  const dumpTeam = (team) => {
-    line(p1, `${team.club.toUpperCase()} FULL SCORECARD`, 11, true);
-    line(p1, "PLAYER                   BAT(B)    4s/6s   SR     BOWL (OV)   ECON", 9, true);
-    for (const p of team.xi) {
-      if (p.balls > 0 || p.bBalls > 0) {
-        const nm = p.name.slice(0, 22).padEnd(24, " ");
-        const bt = `${p.runs}(${p.balls})${p.out ? "" : "*"}`.padEnd(10, " ");
-        const bd = `${p.fours}/${p.sixes}`.padEnd(8, " ");
-        const sr = String(p.balls ? Math.round((p.runs / p.balls) * 100) : 0).padEnd(7, " ");
-        const bw = p.bBalls ? `${p.wkts}/${p.conc} (${fmtOv(p.bBalls)})`.padEnd(12, " ") : "-".padEnd(12, " ");
-        const ec = p.bBalls ? ((p.conc / p.bBalls) * 6).toFixed(2) : "-";
-        line(p1, `${nm}${bt}${bd}${sr}${bw}${ec}`, 9, false);
+  const txt = (ops, font, size, color, x, y, text) => {
+    ops.push(`${color} rg BT /${font} ${size} Tf ${x} ${y} Td (${pdfEsc(text)}) Tj ET`);
+  };
+  const rect = (ops, color, x, y, w, h) => {
+    ops.push(`${color} rg ${x} ${y} ${w} ${h} re f`);
+  };
+  const strokeRect = (ops, color, x, y, w, h, lw = 0.8) => {
+    ops.push(`${color} RG ${lw} w ${x} ${y} ${w} ${h} re S`);
+  };
+
+  const i1 = s.inn1, i2 = s.inn2 || s.inn;
+  const t1 = s[i1.bat], t2 = s[i2.bat];
+  const pitchName = PITCHES[s.pitch]?.name || "Sporting Pitch";
+  const headerSub = `${s.home.club.toUpperCase()} (${s.home.name})  VS  ${s.away.club.toUpperCase()} (${s.away.name})  |  ${s.overs} OVERS  |  ${pitchName.toUpperCase()}`;
+
+  const drawScorecardBlock = (ops, startY, innLabel, batTeam, bwlTeam, innObj) => {
+    let y = startY;
+    rect(ops, C.gold, 28, y, 539, 20);
+    txt(ops, "F2", 10, C.bg, 38, y + 6, `${innLabel}: ${batTeam.club.toUpperCase()}  -  ${innObj.runs}/${innObj.wkts}  (${innObj.over}.${innObj.ballInOver} OV)`);
+    y -= 20;
+
+    rect(ops, C.card, 28, y, 539, 17);
+    txt(ops, "F4", 8.5, C.gold, 36, y + 5, "BATTER                     STATUS      R     B    4s   6s     SR");
+    y -= 16;
+
+    const batters = batTeam.xi.filter((p) => p.balls > 0);
+    batters.forEach((p, idx) => {
+      rect(ops, idx % 2 === 0 ? C.rowA : C.rowB, 28, y, 539, 15);
+      const nm = p.name.slice(0, 24).padEnd(26, " ");
+      const st = (p.out ? "OUT" : "NOT OUT").padEnd(10, " ");
+      const sr = p.balls ? ((p.runs / p.balls) * 100).toFixed(1) : "0.0";
+      const line = `${nm} ${st} ${String(p.runs).padStart(3)}   ${String(p.balls).padStart(3)}   ${String(p.fours).padStart(3)}  ${String(p.sixes).padStart(3)}  ${sr.padStart(6)}`;
+      txt(ops, "F3", 8.5, p.runs >= 30 ? C.sky : C.white, 36, y + 4, line);
+      y -= 15;
+    });
+
+    y -= 8;
+    rect(ops, C.card, 28, y, 539, 17);
+    txt(ops, "F4", 8.5, C.gold, 36, y + 5, `${bwlTeam.club.slice(0, 18).toUpperCase()} BOWLING          OVERS    RUNS   WKTS    ECON`);
+    y -= 16;
+
+    const bowlers = bwlTeam.xi.filter((p) => p.bBalls > 0);
+    bowlers.forEach((p, idx) => {
+      rect(ops, idx % 2 === 0 ? C.rowA : C.rowB, 28, y, 539, 15);
+      const nm = p.name.slice(0, 26).padEnd(28, " ");
+      const ec = p.bBalls ? ((p.conc / p.bBalls) * 6).toFixed(2) : "0.00";
+      const line = `${nm} ${fmtOv(p.bBalls).padStart(5)}    ${String(p.conc).padStart(4)}    ${String(p.wkts).padStart(3)}   ${ec.padStart(6)}`;
+      txt(ops, "F3", 8.5, p.wkts >= 2 ? C.green : C.white, 36, y + 4, line);
+      y -= 15;
+    });
+
+    return y;
+  };
+
+  // PAGE 1: RESULT HERO + STATS + 1ST INNINGS
+  const p1 = startPage(headerSub);
+  rect(p1, C.card, 28, 636, 539, 106);
+  strokeRect(p1, C.gold, 28, 636, 539, 106, 1.0);
+  txt(p1, "F2", 15, C.gold, 42, 716, marginText.toUpperCase());
+  txt(p1, "F2", 11, C.white, 42, 694, `${t1.club.toUpperCase()}: ${i1.runs}/${i1.wkts} (${i1.over}.${i1.ballInOver} ov)     VS     ${t2.club.toUpperCase()}: ${i2.runs}/${i2.wkts} (${i2.over}.${i2.ballInOver} ov)`);
+  txt(p1, "F2", 10, C.sky, 42, 672, `PLAYER OF THE MATCH:  ${potm.name.toUpperCase()}   (${potm.runs} runs, ${potm.fours}x4, ${potm.sixes}x6  |  ${potm.wkts}/${potm.conc})`);
+  txt(p1, "F1", 9, C.green, 42, 650, `REWARDS:  Winner +${rew.winTotal} Coins (${rew.winBase} Win + ${rew.marginBonus} ${rew.marginLabel})   |   Runner-Up +${rew.loseTotal} Coins`);
+
+  const allXI = [...s.home.xi, ...s.away.xi];
+  const tot4 = allXI.reduce((a, p) => a + (p.fours || 0), 0);
+  const tot6 = allXI.reduce((a, p) => a + (p.sixes || 0), 0);
+  const batWins = (s.tacLog || []).filter((t) => t.adv > 0).length;
+  const bwlWins = (s.tacLog || []).filter((t) => t.adv < 0).length;
+  const boxes = [
+    { lbl: "TOTAL RUNS", val: String(i1.runs + i2.runs), col: C.white },
+    { lbl: "TOTAL WICKETS", val: String(i1.wkts + i2.wkts), col: C.red },
+    { lbl: "BOUNDARIES", val: `${tot4}x4  /  ${tot6}x6`, col: C.gold },
+    { lbl: "TACTICAL EDGE", val: `BAT ${batWins} - ${bwlWins} BWL`, col: C.sky }
+  ];
+  boxes.forEach((b, idx) => {
+    const bx = 28 + idx * 137;
+    rect(p1, C.card, bx, 574, 128, 50);
+    strokeRect(p1, C.gold, bx, 574, 128, 50, 0.5);
+    txt(p1, "F2", 7.5, C.slate, bx + 10, 608, b.lbl);
+    txt(p1, "F2", 12, b.col, bx + 10, 586, b.val);
+  });
+
+  drawScorecardBlock(p1, 536, "1ST INNINGS", t1, t2, i1);
+  txt(p1, "F1", 8, C.slate, 245, 28, "PRIME PITCH CRICKET CLUB  ·  PAGE 1 OF 3");
+
+  // PAGE 2: 2ND INNINGS + OVER-BY-OVER CHART
+  const p2 = startPage(headerSub);
+  const yAfter2 = drawScorecardBlock(p2, 718, "2ND INNINGS", t2, t1, i2);
+
+  const chartBottom = 68;
+  const chartTop = Math.min(260, yAfter2 - 36);
+  if (chartTop - chartBottom >= 90) {
+    rect(p2, C.card, 28, chartBottom - 20, 539, chartTop - chartBottom + 48);
+    strokeRect(p2, C.gold, 28, chartBottom - 20, 539, chartTop - chartBottom + 48, 0.7);
+    txt(p2, "F2", 10, C.gold, 40, chartTop + 10, "OVER-BY-OVER RUNS CHART  (SKY = 1ST INN  |  GOLD = 2ND INN  |  RED = WICKET)");
+
+    const logs1 = (s.overLog || []).filter((o) => o.inn === 1);
+    const logs2 = (s.overLog || []).filter((o) => o.inn === 2);
+    const maxOv = Math.max(logs1.length, logs2.length, 1);
+    const maxRuns = Math.max(12, ...[...logs1, ...logs2].map((o) => o.runs));
+    const plotH = chartTop - chartBottom - 16;
+    const groupW = Math.min(48, Math.floor(490 / maxOv));
+    const barW = Math.max(6, Math.floor(groupW / 2) - 4);
+
+    p2.push(`${C.slate} RG 0.6 w 44 ${chartBottom} m 550 ${chartBottom} l S`);
+    for (let i = 0; i < maxOv; i++) {
+      const gx = 52 + i * groupW;
+      const o1 = logs1[i], o2 = logs2[i];
+      if (o1) {
+        const h1 = Math.max(4, Math.round((o1.runs / maxRuns) * plotH));
+        rect(p2, C.sky, gx, chartBottom, barW, h1);
+        txt(p2, "F1", 7, C.white, gx + 1, chartBottom + h1 + 3, String(o1.runs));
+        if (o1.wkts > 0) rect(p2, C.red, gx, chartBottom + h1 + 11, barW, 4);
       }
+      if (o2) {
+        const h2 = Math.max(4, Math.round((o2.runs / maxRuns) * plotH));
+        rect(p2, C.gold, gx + barW + 2, chartBottom, barW, h2);
+        txt(p2, "F1", 7, C.gold, gx + barW + 3, chartBottom + h2 + 3, String(o2.runs));
+        if (o2.wkts > 0) rect(p2, C.red, gx + barW + 2, chartBottom + h2 + 11, barW, 4);
+      }
+      txt(p2, "F1", 7, C.slate, gx + 2, chartBottom - 11, `O${i + 1}`);
     }
-    y -= 10;
-  };
-  dumpTeam(s.home);
-  dumpTeam(s.away);
-  pages.push(p1.join("\n"));
-
-  const p2 = [];
-  y = 785;
-  line(p2, "SECRET 5x5 TACTICS REVEALED (OVER-BY-OVER LOG)", 14, true);
-  line(p2, "INN / OV      BAT INTENT       BWL PLAN          EDGE         BALLS", 9, true);
-  for (const t of (s.tacLog || []).slice(0, 46)) {
-    const tag = String(t.tag).padEnd(14, " ");
-    const bt = String(BAT_TACTICS[t.batT]?.name || "").padEnd(17, " ");
-    const wt = String(BWL_TACTICS[t.bwlT]?.name || "").padEnd(18, " ");
-    const ed = (t.adv > 0 ? "BATTER +" + t.adv : t.adv < 0 ? "BOWLER " + t.adv : "EVEN").padEnd(13, " ");
-    line(p2, `${tag}${bt}${wt}${ed}${t.balls}`, 9, false);
   }
-  pages.push(p2.join("\n"));
+  txt(p2, "F1", 8, C.slate, 245, 28, "PRIME PITCH CRICKET CLUB  ·  PAGE 2 OF 3");
 
+  // PAGE 3: SECRET 5x5 TACTICS REVEALED
+  const p3 = startPage(headerSub);
+  rect(p3, C.gold, 28, 718, 539, 20);
+  txt(p3, "F2", 10, C.bg, 38, 724, "SECRET 5x5 TACTICAL MIND-GAME LOG  (HIDDEN DURING MATCH)");
+  rect(p3, C.card, 28, 699, 539, 17);
+  txt(p3, "F4", 8.5, C.gold, 36, 704, "OVER          BAT INTENT        BWL PLAN           TACTICAL EDGE    BALL-BY-BALL");
+
+  let ty = 682;
+  for (let i = 0; i < (s.tacLog || []).length && ty > 50; i++) {
+    const t = s.tacLog[i];
+    rect(p3, i % 2 === 0 ? C.rowA : C.rowB, 28, ty, 539, 15);
+    const tag = String(t.tag).padEnd(13, " ");
+    const bt = String(BAT_TACTICS[t.batT]?.name || "-").padEnd(17, " ");
+    const wt = String(BWL_TACTICS[t.bwlT]?.name || "-").padEnd(18, " ");
+    const ed = (t.adv > 0 ? `BATTER +${t.adv}` : t.adv < 0 ? `BOWLER ${t.adv}` : "EVEN").padEnd(16, " ");
+    const eCol = t.adv > 0 ? C.green : t.adv < 0 ? C.red : C.slate;
+    txt(p3, "F3", 8.5, C.white, 36, ty + 4, `${tag} ${bt} ${wt}`);
+    txt(p3, "F4", 8.5, eCol, 288, ty + 4, ed);
+    txt(p3, "F3", 8.5, C.gold, 390, ty + 4, String(t.balls || ""));
+    ty -= 15;
+  }
+  txt(p3, "F1", 8, C.slate, 245, 28, "PRIME PITCH CRICKET CLUB  ·  PAGE 3 OF 3");
+
+  const pages = [p1.join("\n"), p2.join("\n"), p3.join("\n")];
   const objs = [];
   objs.push("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj");
-  const kidIds = pages.map((_, i) => `${5 + i * 2} 0 R`).join(" ");
+  const kidIds = pages.map((_, i) => `${7 + i * 2} 0 R`).join(" ");
   objs.push(`2 0 obj << /Type /Pages /Kids [${kidIds}] /Count ${pages.length} >> endobj`);
-  objs.push("3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Courier >> endobj");
-  objs.push("4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >> endobj");
+  objs.push("3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj");
+  objs.push("4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj");
+  objs.push("5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Courier >> endobj");
+  objs.push("6 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold >> endobj");
 
   pages.forEach((stream, i) => {
-    const pId = 5 + i * 2;
+    const pId = 7 + i * 2;
     const cId = pId + 1;
-    objs.push(`${pId} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${cId} 0 R >> endobj`);
-      objs.push(`${cId} 0 obj << /Length ${stream.length} >> stream\n${stream}\nendstream endobj`);
+    objs.push(`${pId} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents ${cId} 0 R >> endobj`);
+    objs.push(`${cId} 0 obj << /Length ${stream.length} >> stream\n${stream}\nendstream endobj`);
   });
 
   let pdf = "%PDF-1.4\n";
@@ -462,60 +640,8 @@ async function sendPdfDocument(env, chatId, filename, bytes, caption) {
   return fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/sendDocument`, { method: "POST", body: fd });
 }
 
-const FORMAT_REWARDS = {
-  2:  { win: 80,  lose: 30,  dom: 30,  solid: 15, close: 10 },
-  5:  { win: 140, lose: 50,  dom: 50,  solid: 25, close: 15 },
-  10: { win: 220, lose: 80,  dom: 80,  solid: 40, close: 25 },
-  20: { win: 350, lose: 120, dom: 120, solid: 60, close: 35 }
-};
-
-function calcMatchRewards(s, winnerTeam, i1, i2, t2) {
-  const rw = FORMAT_REWARDS[s.overs] || FORMAT_REWARDS[5];
-  let marginBonus = rw.close;
-  let marginLabel = "Close Win";
-  let loseBonus = 0;
-  let loseLabel = "Match Fee";
-
-  if (s.isSuperOver) {
-    marginBonus = rw.solid;
-    marginLabel = "Super Over Thriller";
-    loseBonus = rw.close;
-    loseLabel = "Fighting Spirit";
-  } else if (winnerTeam.uid === t2.uid) {
-    const wLeft = 10 - i2.wkts;
-    if (wLeft >= 8) { marginBonus = rw.dom; marginLabel = "Dominant Margin"; }
-    else if (wLeft >= 5) { marginBonus = rw.solid; marginLabel = "Solid Margin"; }
-    else {
-      marginBonus = rw.close;
-      marginLabel = "Clutch Chase";
-      if (wLeft <= 2) { loseBonus = rw.close; loseLabel = "Close Fight"; }
-    }
-  } else {
-    const rDiff = Math.max(0, i1.runs - i2.runs);
-    const rpo = rDiff / Math.max(1, s.overs);
-    if (rpo >= 4) { marginBonus = rw.dom; marginLabel = "Dominant Margin"; }
-    else if (rpo >= 2) { marginBonus = rw.solid; marginLabel = "Solid Margin"; }
-    else {
-      marginBonus = rw.close;
-      marginLabel = "Tight Defence";
-      if (rpo <= 1.2) { loseBonus = rw.close; loseLabel = "Close Fight"; }
-    }
-  }
-
-  return {
-    winBase: rw.win,
-    marginBonus,
-    marginLabel,
-    winTotal: rw.win + marginBonus,
-    loseBase: rw.lose,
-    loseBonus,
-    loseLabel,
-    loseTotal: rw.lose + loseBonus
-  };
-}
-
-// CRASH-PROOF: Renders Full-Time Visual Graphic + Coin Breakdown, sends PDF, updates D1, deletes match LAST
 async function finalizeMatch(env, origin, chatId, s, winnerTeam, loserTeam, marginText) {
+  await ensureCardCols(env);
   const allP = [...s.home.xi.map((p) => ({ ...p, club: s.home.club })), ...s.away.xi.map((p) => ({ ...p, club: s.away.club }))];
   allP.sort((a, b) => (b.runs + b.wkts * 25) - (a.runs + a.wkts * 25));
   const potm = allP[0] || { uid: 0, name: "MVP", runs: 0, fours: 0, sixes: 0, wkts: 0, conc: 0 };
@@ -524,17 +650,14 @@ async function finalizeMatch(env, origin, chatId, s, winnerTeam, loserTeam, marg
   const t1 = s[i1.bat], t2 = s[i2.bat];
   const rew = calcMatchRewards(s, winnerTeam, i1, i2, t2);
 
-  // Store Full-Time snapshot so /img/clubmatch renders the Full-Time Visual Graphic
+  s.breakInfo = null;
   s.ft = {
     marginText,
-    winnerClub: winnerTeam.club,
-    winnerName: winnerTeam.name,
-    loserClub: loserTeam.club,
-    loserName: loserTeam.name,
+    winnerClub: winnerTeam.club, winnerName: winnerTeam.name,
+    loserClub: loserTeam.club, loserName: loserTeam.name,
     t1Club: t1.club, t1Score: `${i1.runs}/${i1.wkts} (${i1.over}.${i1.ballInOver})`,
     t2Club: t2.club, t2Score: `${i2.runs}/${i2.wkts} (${i2.over}.${i2.ballInOver})`,
-    potmName: potm.name,
-    potmStat: `${potm.runs}r · ${potm.wkts}/${potm.conc}`,
+    potmName: potm.name, potmStat: `${potm.runs}r · ${potm.wkts}/${potm.conc}`,
     rew
   };
   try {
@@ -554,7 +677,7 @@ async function finalizeMatch(env, origin, chatId, s, winnerTeam, loserTeam, marg
     `🏏  <b>${esc(t2.club)}:</b>  <b>${i2.runs}/${i2.wkts}</b>  <i>(${i2.over}.${i2.ballInOver} ov)</i>\n` +
     `<i>${esc(topBat(t2))}</i>\n\n` +
     `🏅  <b>POTM:</b>  <b>${esc(potm.name)}</b>  (${potm.runs}r, ${potm.fours}×4, ${potm.sixes}×6 · ${potm.wkts}/${potm.conc})\n\n` +
-    `🪙  <b>MATCH REWARDS EARNED</b>\n` +
+    `🪙  <b>PITCH COINS EARNED</b>\n` +
     `👑  <b>${esc(winnerTeam.name)}:</b>  <b>+${rew.winTotal} 🪙</b>  <i>(${rew.winBase} Win + ${rew.marginBonus} ${rew.marginLabel})</i>\n` +
     `🤝  <b>${esc(loserTeam.name)}:</b>  <b>+${rew.loseTotal} 🪙</b>  <i>(${rew.loseBase} Base${loseExtra})</i>`;
 
@@ -565,9 +688,9 @@ async function finalizeMatch(env, origin, chatId, s, winnerTeam, loserTeam, marg
   }
 
   try {
-    const pdfBytes = buildMatchPdfBytes(s, winnerTeam.club, potm);
+    const pdfBytes = buildMatchPdfBytes(s, winnerTeam.club, potm, marginText, rew);
     const fname = `PrimePitch_${s.home.club.replace(/\W+/g, "")}_vs_${s.away.club.replace(/\W+/g, "")}.pdf`;
-    await sendPdfDocument(env, chatId, fname, pdfBytes, `📄  <b>Official Scorecard &amp; Secret Tactics Report</b>\n<i>Tap to open full scorecard &amp; hidden 5×5 mind-game log.</i>`);
+    await sendPdfDocument(env, chatId, fname, pdfBytes, `📄  <b>Official Dark Broadcast Dossier &amp; Secret Tactics PDF</b>\n<i>3-Page Report: Full Scorecards, Run Chart &amp; 5×5 Mind-Game Log.</i>`);
   } catch {}
 
   try {
@@ -592,13 +715,7 @@ async function finalizeMatch(env, origin, chatId, s, winnerTeam, loserTeam, marg
         p.balls, p.fours, p.sixes, p.out ? 1 : 0,
         p.bBalls, p.conc, p.runs, p.runs, p.uid
       )));
-    } catch {
-      try {
-        await env.DB.batch(played.map((p) => env.DB.prepare(
-          "UPDATE club_cards SET runs = runs + ?, wickets = wickets + ?, matches = matches + 1, potm = potm + ? WHERE uid = ?"
-        ).bind(p.runs, p.wkts, p.uid === potm.uid ? 1 : 0, p.uid)));
-      } catch {}
-    }
+    } catch {}
   }
 
   await delMsg(env, chatId, s.msgId);
@@ -611,11 +728,48 @@ async function handleInningsEnd(env, origin, chatId, s) {
   if (s.innNum === 1) {
     s.inn1 = inn;
     s.target = inn.runs + 1;
-    s.innNum = 2;
-    s.inn = makeInnings(inn.bwl, inn.bat, false);
-    s.lastBalls = [];
+    s.phase = "innings_break";
+    const t1 = s[inn.bat], t2 = s[inn.bwl];
+    const f4 = t1.xi.reduce((a, p) => a + p.fours, 0);
+    const f6 = t1.xi.reduce((a, p) => a + p.sixes, 0);
+
+    s.breakInfo = {
+      batClub: t1.club, bwlClub: t2.club,
+      score: `${inn.runs}/${inn.wkts}`, ov: `${inn.over}.${inn.ballInOver}/${s.overs}`,
+      target: s.target, fours: f4, sixes: f6,
+      lastBalls: [...(s.lastBalls || [])],
+      topBats: [...t1.xi].filter((p) => p.balls > 0).sort((a, b) => b.runs - a.runs).slice(0, 4),
+      topBwls: [...t2.xi].filter((p) => p.bBalls > 0).sort((a, b) => b.wkts - a.wkts || a.conc - b.conc).slice(0, 3)
+    };
+
+    const oldId = s.msgId;
     await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
-    return postFreshOverMsg(env, origin, chatId, s, `🔔  <b>INNINGS BREAK!</b>  ${esc(s[s.inn1.bat].club)} posted <b>${s.inn1.runs}/${s.inn1.wkts}</b> — Target: <b>${s.target}</b>!`, matchKb(s));
+
+    const batSummary = s.breakInfo.topBats
+      .map((p) => `• <b>${esc(shortName(p.name, 14))}</b>  ${p.runs}${p.out ? "" : "*"}(${p.balls})  <i>${p.fours}×4, ${p.sixes}×6</i>`).join("\n");
+    const bwlSummary = s.breakInfo.topBwls
+      .map((p) => `• <b>${esc(shortName(p.name, 14))}</b>  ${p.wkts}/${p.conc}  <i>(${fmtOv(p.bBalls)} ov)</i>`).join("\n");
+    const commBlock = inn.lastComm?.length
+      ? `\n<blockquote expandable>🎙️ <b>Final Over of 1st Innings (tap to expand)</b>\n${inn.lastComm.slice(-6).join("\n")}</blockquote>`
+      : "";
+
+    const cap =
+      `🔔  <b>INNINGS BREAK  ·  1ST INNINGS COMPLETE</b>\n\n` +
+      `🏏  <b>${esc(t1.club)}:  ${inn.runs}/${inn.wkts}</b>  <i>(${inn.over}.${inn.ballInOver}/${s.overs} ov  ·  ${f4}×4, ${f6}×6)</i>\n` +
+      `🎯  <b>${esc(t2.club)} need ${s.target} runs to win!</b>\n\n` +
+      `${batSummary}\n\n` +
+      `${bwlSummary}${commBlock}`;
+
+    const kb = { inline_keyboard: [[{ text: "🏏 Start 2nd Innings", callback_data: `cm:nextinn:${s.id}` }]] };
+    const png = cardPngUrl(origin, `/img/clubmatch?chat=${encodeURIComponent(chatId)}&brk=1&t=${Date.now()}`);
+    const sent = await sendCardPhoto(env, chatId, png, cap, kb, cap);
+    if (!sent?.result?.message_id) {
+      await tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: cap, reply_markup: kb });
+    }
+    if (oldId) await delMsg(env, chatId, oldId);
+    s.msgId = sent?.result?.message_id || null;
+    await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+    return;
   }
 
   if (s.innNum === 2) {
@@ -624,11 +778,7 @@ async function handleInningsEnd(env, origin, chatId, s) {
     if (inn.runs > s.inn1.runs) return finalizeMatch(env, origin, chatId, s, t2, t1, `${t2.club} WON BY ${10 - inn.wkts} WICKETS!`);
     if (s.inn1.runs > inn.runs) return finalizeMatch(env, origin, chatId, s, t1, t2, `${t1.club} WON BY ${s.inn1.runs - inn.runs} RUNS!`);
 
-    // TIE -> SUPER OVER
-    s.isSuperOver = true;
-    s.soNum = 1;
-    s.innNum = 3;
-    s.target = null;
+    s.isSuperOver = true; s.soNum = 1; s.innNum = 3; s.target = null;
     s.inn = makeInnings(inn.bat, inn.bwl, true);
     s.lastBalls = [];
     await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
@@ -636,9 +786,7 @@ async function handleInningsEnd(env, origin, chatId, s) {
   }
 
   if (s.innNum === 3) {
-    s.so1 = inn;
-    s.target = inn.runs + 1;
-    s.innNum = 4;
+    s.so1 = inn; s.target = inn.runs + 1; s.innNum = 4;
     s.inn = makeInnings(inn.bwl, inn.bat, true);
     s.lastBalls = [];
     await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
@@ -649,9 +797,7 @@ async function handleInningsEnd(env, origin, chatId, s) {
   if (inn.runs > s.so1.runs) return finalizeMatch(env, origin, chatId, s, t2, t1, `${t2.club} WON IN SUPER OVER #${s.soNum}!`);
   if (s.so1.runs > inn.runs) return finalizeMatch(env, origin, chatId, s, t1, t2, `${t1.club} WON IN SUPER OVER #${s.soNum}!`);
 
-  s.soNum++;
-  s.innNum = 3;
-  s.target = null;
+  s.soNum++; s.innNum = 3; s.target = null;
   s.inn = makeInnings(inn.bat, inn.bwl, true);
   s.lastBalls = [];
   await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
@@ -797,6 +943,21 @@ export async function handleClubMatchCallback(env, origin, cb) {
     return postFreshOverMsg(env, origin, chatId, s, "", matchKb(s));
   }
 
+  if (act === "nextinn") {
+    if (s.phase !== "innings_break") return toast("2nd Innings already started!");
+    if (uid !== s.home.uid && uid !== s.away.uid) return toast("Only match captains can start 2nd innings!", true);
+    try { await tg(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: s.msgId, reply_markup: { inline_keyboard: [] } }); } catch {}
+    s.phase = "live";
+    s.innNum = 2;
+    s.breakInfo = null;
+    s.inn = makeInnings(s.inn1.bwl, s.inn1.bat, false);
+    s.lastBalls = [];
+    s.msgId = null;
+    await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
+    await toast("2nd Innings underway!");
+    return postFreshOverMsg(env, origin, chatId, s, `🎯  <b>CHASE BEGINS!</b>  Target: <b>${s.target}</b> runs`, matchKb(s), true);
+  }
+
   if (s.phase !== "live") return toast("Match not live!", true);
   const inn = s.inn;
   const batUid = s[inn.bat].uid;
@@ -819,9 +980,7 @@ export async function handleClubMatchCallback(env, origin, cb) {
       inn.lastComm = [];
       const res = simSingleBall(s, inn, batT, bwlT);
       s.tacLog.push({ tag: `SO${s.soNum}.${inn.ballInOver}`, batT, bwlT, adv: res.adv, balls: res.outcome });
-      inn.batPick = null;
-      inn.bwlPick = null;
-      inn.step = "w_tac";
+      inn.batPick = null; inn.bwlPick = null; inn.step = "w_tac";
       const done = inn.ballInOver >= 6 || inn.wkts >= inn.maxWkts || (s.target && inn.runs >= s.target);
       await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
       if (done) return handleInningsEnd(env, origin, chatId, s);
@@ -831,12 +990,14 @@ export async function handleClubMatchCallback(env, origin, cb) {
     if (s.innNum === 2 && inn.over === s.overs - 1) {
       const allMiles = [];
       const ballsRec = [];
+      let ovRuns = 0, ovWkts = 0;
       inn.lastComm = [];
       await postFreshOverMsg(env, origin, chatId, s, `🔥  <b>FINAL OVER LIVE...</b>`, { inline_keyboard: [] });
       for (let b = 0; b < 6; b++) {
         if (inn.wkts >= inn.maxWkts || (s.target && inn.runs >= s.target)) break;
         const res = simSingleBall(s, inn, batT, bwlT);
         ballsRec.push(res.outcome);
+        ovRuns += res.rScored; if (res.isWkt) ovWkts++;
         allMiles.push(...res.miles);
         await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
         const tag = res.outcome === "W" ? "💥 WICKET!" : res.outcome === "6" ? "🚀 MASSIVE SIX!" : res.outcome === "4" ? "⚡ CRACKING FOUR!" : `🏏 ${res.outcome} Run(s)`;
@@ -845,6 +1006,7 @@ export async function handleClubMatchCallback(env, origin, cb) {
         await sleep(1400);
       }
       s.tacLog.push({ tag: `I2 Ov${s.overs}`, batT, bwlT, adv: MATRIX[batT][bwlT], balls: ballsRec.join(" ") });
+      s.overLog.push({ inn: 2, ov: s.overs, runs: ovRuns, wkts: ovWkts });
       await fireMilestones(env, origin, chatId, allMiles);
       finishOver(inn);
       return handleInningsEnd(env, origin, chatId, s);
@@ -852,14 +1014,17 @@ export async function handleClubMatchCallback(env, origin, cb) {
 
     const allMiles = [];
     const ballsRec = [];
+    let ovRuns = 0, ovWkts = 0;
     inn.lastComm = [];
     for (let b = 0; b < 6; b++) {
       if (inn.wkts >= inn.maxWkts || (s.target && inn.runs >= s.target)) break;
       const res = simSingleBall(s, inn, batT, bwlT);
       ballsRec.push(res.outcome);
+      ovRuns += res.rScored; if (res.isWkt) ovWkts++;
       allMiles.push(...res.miles);
     }
     s.tacLog.push({ tag: `I${s.innNum} Ov${inn.over + 1}`, batT, bwlT, adv: MATRIX[batT][bwlT], balls: ballsRec.join(" ") });
+    s.overLog.push({ inn: s.innNum, ov: inn.over + 1, runs: ovRuns, wkts: ovWkts });
     finishOver(inn);
     await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
     await fireMilestones(env, origin, chatId, allMiles);
@@ -884,8 +1049,7 @@ export async function handleClubMatchCallback(env, origin, cb) {
     if (side === "w") {
       if (uid !== bwlUid) return toast("Only the bowling captain picks Bowling Plan!", true);
       if (inn.step !== "w_tac") return toast("Already locked!");
-      inn.bwlPick = pick;
-      inn.step = "b_tac";
+      inn.bwlPick = pick; inn.step = "b_tac";
       await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?").bind(JSON.stringify(s), Date.now(), chatId).run();
       await toast("🔒 Bowling Plan locked!");
       return editLiveMsg(env, chatId, s, "", matchKb(s));
@@ -905,12 +1069,12 @@ export async function handleClubMatchCallback(env, origin, cb) {
 
 export async function renderMatchHudSvg(env, chatId) {
   const row = await env.DB.prepare("SELECT state_json FROM club_matches WHERE chat_id = ?").bind(chatId).first();
-  if (!row) return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="320"><rect width="800" height="320" fill="#08090D"/></svg>`;
+  if (!row) return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="440"><rect width="800" height="440" fill="#08090D"/></svg>`;
   const s = JSON.parse(row.state_json);
-    if (s.ft) {
-    const f = s.ft;
-    const r = f.rew;
-    const pitchName = (PITCHES[s.pitch]?.name || "Sporting").toUpperCase();
+  const pitchName = (PITCHES[s.pitch]?.name || "Sporting Pitch").toUpperCase();
+
+  if (s.ft) {
+    const f = s.ft, r = f.rew;
     const loseSub = r.loseBonus ? `${r.loseBase} BASE + ${r.loseBonus} ${r.loseLabel.toUpperCase()}` : `${r.loseBase} PARTICIPATION`;
     return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="440" viewBox="0 0 800 440">
@@ -918,92 +1082,172 @@ export async function renderMatchHudSvg(env, chatId) {
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#141722"/><stop offset="100%" stop-color="#07080C"/></linearGradient>
     <radialGradient id="gl" cx="50%" cy="18%" r="68%"><stop offset="0%" stop-color="#D4AF37" stop-opacity="0.24"/><stop offset="100%" stop-color="#07080C" stop-opacity="0"/></radialGradient>
   </defs>
-  <rect width="800" height="440" fill="url(#bg)"/>
-  <rect width="800" height="440" fill="url(#gl)"/>
+  <rect width="800" height="440" fill="url(#bg)"/><rect width="800" height="440" fill="url(#gl)"/>
   <rect x="16" y="16" width="768" height="408" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.55" stroke-width="2"/>
-
   <text x="42" y="54" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing="3">FULL-TIME  ·  CRICKET CLUB</text>
   <text x="758" y="54" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="800" letter-spacing="2" text-anchor="end">${s.overs} OVERS  ·  ${esc(pitchName)}</text>
   <line x1="42" y1="70" x2="758" y2="70" stroke="#D4AF37" stroke-opacity="0.28"/>
-
   <text x="400" y="114" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="30" font-weight="900" text-anchor="middle">${esc(f.marginText.toUpperCase())}</text>
-
   <text x="210" y="162" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" text-anchor="middle">${esc(f.t1Club.toUpperCase())}:  ${esc(f.t1Score)}</text>
   <text x="400" y="162" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="900" text-anchor="middle">VS</text>
   <text x="590" y="162" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" text-anchor="middle">${esc(f.t2Club.toUpperCase())}:  ${esc(f.t2Score)}</text>
-
   <line x1="42" y1="186" x2="758" y2="186" stroke="#D4AF37" stroke-opacity="0.22"/>
   <text x="400" y="214" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="900" letter-spacing="4" text-anchor="middle">PITCH COINS EARNED</text>
-
   <rect x="42" y="230" width="344" height="122" rx="14" fill="#131724" stroke="#D4AF37" stroke-opacity="0.7" stroke-width="1.5"/>
   <text x="214" y="258" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="900" letter-spacing="2" text-anchor="middle">WINNER  ·  ${esc(f.winnerClub.slice(0, 14).toUpperCase())}</text>
   <text x="214" y="308" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="42" font-weight="900" text-anchor="middle">+${r.winTotal} COINS</text>
   <text x="214" y="336" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800" text-anchor="middle">${r.winBase} WIN  +  ${r.marginBonus} ${esc(r.marginLabel.toUpperCase())}</text>
-
   <rect x="414" y="230" width="344" height="122" rx="14" fill="#11131C" stroke="#64748B" stroke-opacity="0.5" stroke-width="1.5"/>
   <text x="586" y="258" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="900" letter-spacing="2" text-anchor="middle">RUNNER-UP  ·  ${esc(f.loserClub.slice(0, 14).toUpperCase())}</text>
   <text x="586" y="308" fill="#E2E8F0" font-family="Arial,Helvetica,sans-serif" font-size="42" font-weight="900" text-anchor="middle">+${r.loseTotal} COINS</text>
   <text x="586" y="336" fill="#64748B" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800" text-anchor="middle">${esc(loseSub)}</text>
-
   <text x="400" y="396" fill="#38BDF8" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="900" letter-spacing="2" text-anchor="middle">PLAYER OF THE MATCH:  ${esc(f.potmName.toUpperCase())}  (${esc(f.potmStat)})</text>
 </svg>`;
-    }
+  }
+
+  if (s.breakInfo) {
+    const b = s.breakInfo;
+    const bubbles = (b.lastBalls || []).slice(-6).map((x, i) => {
+      const cx = 480 + i * 48;
+      const fill = x === "W" ? "#E11D48" : x === "6" ? "#D4AF37" : x === "4" ? "#0284C7" : "#1E2230";
+      const tCol = x === "6" ? "#08090D" : "#FFFFFF";
+      return `<circle cx="${cx}" cy="404" r="17" fill="${fill}" stroke="#D4AF37" stroke-opacity="0.45"/><text x="${cx}" y="410" fill="${tCol}" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="900" text-anchor="middle">${esc(x)}</text>`;
+    }).join("");
+
+    const batRows = b.topBats.slice(0, 3).map((p, i) => {
+      const y = 248 + i * 32;
+      const sr = p.balls ? Math.round((p.runs / p.balls) * 100) : 0;
+      return `<text x="56" y="${y}" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800">${esc(shortName(p.name, 14))}</text>` +
+             `<text x="366" y="${y}" fill="#38BDF8" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" text-anchor="end">${p.runs}${p.out ? "" : "*"}(${p.balls})  ·  SR ${sr}</text>`;
+    }).join("");
+
+    const bwlRows = b.topBwls.slice(0, 3).map((p, i) => {
+      const y = 248 + i * 32;
+      return `<text x="434" y="${y}" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800">${esc(shortName(p.name, 14))}</text>` +
+             `<text x="744" y="${y}" fill="#34D399" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" text-anchor="end">${p.wkts}/${p.conc}  (${fmtOv(p.bBalls)})</text>`;
+    }).join("");
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="460" viewBox="0 0 800 460">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#141722"/><stop offset="100%" stop-color="#07080C"/></linearGradient>
+    <radialGradient id="gl" cx="50%" cy="15%" r="70%"><stop offset="0%" stop-color="#D4AF37" stop-opacity="0.2"/><stop offset="100%" stop-color="#07080C" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="800" height="460" fill="url(#bg)"/><rect width="800" height="460" fill="url(#gl)"/>
+  <rect x="16" y="16" width="768" height="428" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.5" stroke-width="1.8"/>
+  <text x="42" y="54" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing="3">INNINGS BREAK  ·  1ST INNINGS COMPLETE</text>
+  <text x="758" y="54" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="800" letter-spacing="2" text-anchor="end">${esc(pitchName)}  ·  ${b.fours}x4 / ${b.sixes}x6</text>
+  <line x1="42" y1="70" x2="758" y2="70" stroke="#D4AF37" stroke-opacity="0.25"/>
+  <text x="42" y="108" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" letter-spacing="2">${esc(b.batClub.toUpperCase())}</text>
+  <text x="42" y="168" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="62" font-weight="900">${esc(b.score)}</text>
+  <text x="260" y="166" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="20" font-weight="800">(${esc(b.ov)} OV)</text>
+  <rect x="466" y="88" width="292" height="84" rx="14" fill="#131724" stroke="#D4AF37" stroke-opacity="0.6"/>
+  <text x="612" y="120" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="900" letter-spacing="2" text-anchor="middle">${esc(b.bwlClub.slice(0, 16).toUpperCase())} TARGET</text>
+  <text x="612" y="158" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="30" font-weight="900" text-anchor="middle">${b.target} RUNS</text>
+  <rect x="42" y="196" width="342" height="148" rx="12" fill="#11131C" stroke="#38BDF8" stroke-opacity="0.35"/>
+  <text x="56" y="220" fill="#38BDF8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" letter-spacing="2">TOP BATTERS</text>
+  ${batRows}
+  <rect x="416" y="196" width="342" height="148" rx="12" fill="#11131C" stroke="#34D399" stroke-opacity="0.35"/>
+  <text x="434" y="220" fill="#34D399" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" letter-spacing="2">TOP BOWLERS</text>
+  ${bwlRows}
+  <text x="42" y="409" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="900" letter-spacing="2">FINAL OVER OF 1ST INNINGS</text>
+  ${bubbles}
+</svg>`;
+  }
+
   const inn = s.inn;
   const batT = s[inn.bat], bwlT = s[inn.bwl];
   const p1 = batT.xi[inn.striker] || batT.xi[0];
-  const bwl = inn.bowlerIdx >= 0 ? bwlT.xi[inn.bowlerIdx] : bwlT.xi[inn.lastBowler >= 0 ? inn.lastBowler : 0];
-    const pitch = PITCHES[s.pitch] || PITCHES.sporting;
+  const p2 = batT.xi[inn.nonStriker] || batT.xi[1];
   const ovLimit = s.isSuperOver ? 1 : s.overs;
   const ballsBowled = inn.over * 6 + inn.ballInOver;
   const ballsLeft = Math.max(0, ovLimit * 6 - ballsBowled);
   const crr = ballsBowled > 0 ? ((inn.runs / ballsBowled) * 6).toFixed(2) : "0.00";
+  const proj = ballsBowled > 0 ? Math.round((inn.runs / ballsBowled) * ovLimit * 6) : "—";
+  const rrr = s.target && ballsLeft > 0 ? (((Math.max(0, s.target - inn.runs)) / ballsLeft) * 6).toFixed(2) : "—";
+
+  const sr1 = p1.balls ? Math.round((p1.runs / p1.balls) * 100) : 0;
+  const sr2 = p2.balls ? Math.round((p2.runs / p2.balls) * 100) : 0;
+
+  const bowled = bwlT.xi.map((p, i) => ({ p, i })).filter((x) => x.p.bBalls > 0 || x.i === inn.bowlerIdx).slice(-2);
+  const bwlSvg = bowled.length
+    ? bowled.map((x, idx) => {
+        const y = 374 + idx * 30;
+        const ec = x.p.bBalls ? ((x.p.conc / x.p.bBalls) * 6).toFixed(2) : "0.00";
+        const col = x.i === inn.bowlerIdx ? "#F5B841" : "#E2E8F0";
+        return `<text x="58" y="${y}" fill="${col}" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800">${x.i === inn.bowlerIdx ? "▸ " : ""}${esc(shortName(x.p.name, 16))}</text>` +
+               `<text x="440" y="${y}" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" text-anchor="end">${fmtOv(x.p.bBalls)}</text>` +
+               `<text x="545" y="${y}" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" text-anchor="end">${x.p.conc}</text>` +
+               `<text x="640" y="${y}" fill="#34D399" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" text-anchor="end">${x.p.wkts}</text>` +
+               `<text x="744" y="${y}" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" text-anchor="end">${ec}</text>`;
+      }).join("")
+    : `<text x="58" y="378" fill="#64748B" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="700">Waiting for bowling captain to select bowler...</text>`;
 
   const bubbles = (s.lastBalls || []).slice(-6).map((b, i) => {
-    const cx = 468 + i * 50;
+    const cx = 448 + i * 52;
     const fill = b === "W" ? "#E11D48" : b === "6" ? "#D4AF37" : b === "4" ? "#0284C7" : b === "0" ? "#1E2230" : "#334155";
     const tCol = b === "6" ? "#08090D" : "#FFFFFF";
-    return `<circle cx="${cx}" cy="262" r="18" fill="${fill}" stroke="#D4AF37" stroke-opacity="0.4"/><text x="${cx}" y="268" fill="${tCol}" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" text-anchor="middle">${esc(b)}</text>`;
+    return `<circle cx="${cx}" cy="466" r="19" fill="${fill}" stroke="#D4AF37" stroke-opacity="0.45"/><text x="${cx}" y="472" fill="${tCol}" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" text-anchor="middle">${esc(b)}</text>`;
   }).join("");
 
-  const badge = `${pitch.name.toUpperCase()}  ·  ${phaseName(s, inn).toUpperCase()}`;
   const rightPill = s.target
-    ? `<rect x="466" y="88" width="294" height="86" rx="14" fill="#131724" stroke="#D4AF37" stroke-opacity="0.55"/>
-       <text x="613" y="120" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="900" letter-spacing="2" text-anchor="middle">TARGET ${s.target}</text>
-       <text x="613" y="156" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="23" font-weight="900" text-anchor="middle">NEED ${Math.max(0, s.target - inn.runs)} OFF ${ballsLeft}B</text>`
-    : `<rect x="466" y="88" width="294" height="86" rx="14" fill="#131724" stroke="#D4AF37" stroke-opacity="0.35"/>
-       <text x="613" y="120" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="800" letter-spacing="2" text-anchor="middle">${s.isSuperOver ? "SUPER OVER" : "1ST INNINGS"}</text>
-       <text x="613" y="156" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="900" text-anchor="middle">CRR ${crr}</text>`;
+    ? `<rect x="466" y="84" width="292" height="84" rx="14" fill="#131724" stroke="#D4AF37" stroke-opacity="0.6"/>
+       <text x="612" y="114" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="900" letter-spacing="2" text-anchor="middle">TARGET ${s.target}  ·  RRR ${rrr}</text>
+       <text x="612" y="152" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="900" text-anchor="middle">NEED ${Math.max(0, s.target - inn.runs)} OFF ${ballsLeft}B</text>`
+    : `<rect x="466" y="84" width="292" height="84" rx="14" fill="#131724" stroke="#D4AF37" stroke-opacity="0.38"/>
+       <text x="612" y="114" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="800" letter-spacing="2" text-anchor="middle">CRR ${crr}  ·  STAND ${inn.part.runs}(${inn.part.balls})</text>
+       <text x="612" y="152" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="24" font-weight="900" text-anchor="middle">PROJECTED  ${proj}</text>`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="320" viewBox="0 0 800 320">
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="520" viewBox="0 0 800 520">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#141722"/><stop offset="100%" stop-color="#07080C"/></linearGradient>
-    <radialGradient id="gl" cx="50%" cy="15%" r="72%"><stop offset="0%" stop-color="#D4AF37" stop-opacity="0.18"/><stop offset="100%" stop-color="#07080C" stop-opacity="0"/></radialGradient>
+    <radialGradient id="gl" cx="50%" cy="14%" r="72%"><stop offset="0%" stop-color="#D4AF37" stop-opacity="0.18"/><stop offset="100%" stop-color="#07080C" stop-opacity="0"/></radialGradient>
   </defs>
-  <rect width="800" height="320" fill="url(#bg)"/>
-  <rect width="800" height="320" fill="url(#gl)"/>
-  <rect x="16" y="16" width="768" height="288" rx="16" fill="none" stroke="#D4AF37" stroke-opacity="0.42" stroke-width="1.5"/>
+  <rect width="800" height="520" fill="url(#bg)"/><rect width="800" height="520" fill="url(#gl)"/>
+  <rect x="16" y="16" width="768" height="488" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.45" stroke-width="1.6"/>
 
-  <text x="42" y="54" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="900" letter-spacing="2">${esc(s.home.club.toUpperCase())}  VS  ${esc(s.away.club.toUpperCase())}</text>
-  <text x="758" y="54" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800" letter-spacing="2" text-anchor="end">${esc(badge)}</text>
-  <line x1="42" y1="70" x2="758" y2="70" stroke="#D4AF37" stroke-opacity="0.25"/>
+  <text x="42" y="52" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="900" letter-spacing="2">${esc(s.home.club.toUpperCase())}  VS  ${esc(s.away.club.toUpperCase())}</text>
+  <text x="758" y="52" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800" letter-spacing="2" text-anchor="end">${esc(pitchName)}  ·  ${esc(phaseName(s, inn).toUpperCase())}</text>
+  <line x1="42" y1="68" x2="758" y2="68" stroke="#D4AF37" stroke-opacity="0.25"/>
 
-  <text x="42" y="106" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" letter-spacing="2">${esc(batT.club.toUpperCase())}</text>
-  <text x="42" y="172" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="70" font-weight="900">${inn.runs}/${inn.wkts}</text>
-  <text x="270" y="170" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="22" font-weight="800">(${inn.over}.${inn.ballInOver}/${ovLimit})</text>
-
+  <text x="42" y="102" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" letter-spacing="2">${esc(batT.club.toUpperCase())}</text>
+  <text x="42" y="166" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="68" font-weight="900">${inn.runs}/${inn.wkts}</text>
+  <text x="274" y="164" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="22" font-weight="800">(${inn.over}.${inn.ballInOver}/${ovLimit})</text>
   ${rightPill}
 
-  <line x1="42" y1="202" x2="758" y2="202" stroke="#D4AF37" stroke-opacity="0.22"/>
+  <rect x="42" y="186" width="716" height="114" rx="12" fill="#10131D" stroke="#38BDF8" stroke-opacity="0.35"/>
+  <text x="58" y="212" fill="#38BDF8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" letter-spacing="2">BATTER</text>
+  <text x="440" y="212" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" text-anchor="end">R</text>
+  <text x="515" y="212" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" text-anchor="end">B</text>
+  <text x="590" y="212" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" text-anchor="end">4s</text>
+  <text x="660" y="212" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" text-anchor="end">6s</text>
+  <text x="744" y="212" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" text-anchor="end">SR</text>
+  <line x1="56" y1="224" x2="744" y2="224" stroke="#FFFFFF" stroke-opacity="0.08"/>
+  <text x="58" y="252" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="17" font-weight="900">▸ ${esc(shortName(p1.name, 16))}</text>
+  <text x="440" y="252" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="17" font-weight="900" text-anchor="end">${p1.runs}</text>
+  <text x="515" y="252" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="700" text-anchor="end">${p1.balls}</text>
+  <text x="590" y="252" fill="#38BDF8" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" text-anchor="end">${p1.fours}</text>
+  <text x="660" y="252" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" text-anchor="end">${p1.sixes}</text>
+  <text x="744" y="252" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" text-anchor="end">${sr1}</text>
+  <text x="58" y="284" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="700">  ${esc(shortName(p2.name, 16))}</text>
+  <text x="440" y="284" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" text-anchor="end">${p2.runs}</text>
+  <text x="515" y="284" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="700" text-anchor="end">${p2.balls}</text>
+  <text x="590" y="284" fill="#38BDF8" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="700" text-anchor="end">${p2.fours}</text>
+  <text x="660" y="284" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="700" text-anchor="end">${p2.sixes}</text>
+  <text x="744" y="284" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="700" text-anchor="end">${sr2}</text>
 
-  <text x="42" y="238" fill="#38BDF8" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="800" letter-spacing="2">STRIKER</text>
-  <text x="42" y="270" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="22" font-weight="900">${esc(shortName(p1.name, 13))}  ${p1.runs}*(${p1.balls})</text>
+  <rect x="42" y="314" width="716" height="106" rx="12" fill="#10131D" stroke="#F5B841" stroke-opacity="0.35"/>
+  <text x="58" y="340" fill="#F5B841" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" letter-spacing="2">BOWLER</text>
+  <text x="440" y="340" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" text-anchor="end">O</text>
+  <text x="545" y="340" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" text-anchor="end">R</text>
+  <text x="640" y="340" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" text-anchor="end">W</text>
+  <text x="744" y="340" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" text-anchor="end">ECON</text>
+  <line x1="56" y1="350" x2="744" y2="350" stroke="#FFFFFF" stroke-opacity="0.08"/>
+  ${bwlSvg}
 
-  <text x="255" y="238" fill="#F5B841" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="800" letter-spacing="2">BOWLER</text>
-  <text x="255" y="270" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="22" font-weight="900">${esc(shortName(bwl.name, 12))}  ${bwl.wkts}/${bwl.conc}</text>
-
-  <text x="448" y="234" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="800" letter-spacing="2">LAST OVER</text>
-  ${bubbles || `<text x="595" y="268" fill="#64748B" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="700" text-anchor="middle">Match Ready</text>`}
+  <text x="42" y="472" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="900" letter-spacing="2">PARTNERSHIP ${inn.part.runs}(${inn.part.balls})  ·  LAST OVER</text>
+  ${bubbles || `<text x="580" y="472" fill="#64748B" font-family="Arial,Helvetica,sans-serif" font-size="14" font-weight="700" text-anchor="middle">Waiting for first delivery...</text>`}
 </svg>`;
 }
 
@@ -1014,12 +1258,11 @@ export function renderMilestoneSvg(title, player, stat, club, color = "#F5B841")
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#141722"/><stop offset="100%" stop-color="#07080C"/></linearGradient>
     <radialGradient id="gl" cx="50%" cy="40%" r="60%"><stop offset="0%" stop-color="${color}" stop-opacity="0.28"/><stop offset="100%" stop-color="#07080C" stop-opacity="0"/></radialGradient>
   </defs>
-  <rect width="800" height="360" fill="url(#bg)"/>
-  <rect width="800" height="360" fill="url(#gl)"/>
+  <rect width="800" height="360" fill="url(#bg)"/><rect width="800" height="360" fill="url(#gl)"/>
   <rect x="20" y="20" width="760" height="320" rx="18" fill="none" stroke="${color}" stroke-opacity="0.55" stroke-width="2"/>
   <text x="400" y="88" fill="${color}" font-family="Arial,Helvetica,sans-serif" font-size="22" font-weight="900" letter-spacing="6" text-anchor="middle">✨ ${esc(title.toUpperCase())} ✨</text>
   <text x="400" y="176" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="48" font-weight="900" text-anchor="middle">${esc(player.toUpperCase())}</text>
   <text x="400" y="246" fill="${color}" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${esc(stat)}</text>
-  <text x="400" y="302" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" letter-spacing="4" text-anchor="middle">${esc(club.toUpperCase())}  ·  CRICKET CLUB</text>
-</svg>`;
+  <text x="400" y="302" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="800" letter-spacing="4" text-anchor="middle">
+  </svg>`;
 }
