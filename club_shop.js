@@ -42,7 +42,7 @@ const R_I = RARITY_KEYS[RARITY_KEYS.length - 1] || R_E;
 
 let _allCache = null;
 function allCards() {
-  if (!_allCache) _allCache = CLUB_POOL.map(unpackCard);
+    if (!_allCache) _allCache = CLUB_POOL.map((raw) => unpackCard(raw, 0));
   return _allCache;
 }
 
