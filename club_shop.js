@@ -342,7 +342,7 @@ export async function handleClubShopCallback(env, origin, cb) {
 
   if (act === "odds") {
     return toast(
-      "PACK ODDS & PITY:\n• Starter (200): 75+ OVR · 43% Rare · 12% Epic+\n• Bat/Bwl (450): Role-locked · 54% Rare · 24% Epic+\n• Premier (650): 64% Rare · 29% Epic · 7% Icon\n• 3x Bundle (1100): 3 Cards · 1 Rare+ Guaranteed\n• Icon (1600): 68% Epic · 32% Icon\n• Pity: Guaranteed Epic+ every 10th pack!",
+      "PACK ODDS (Pity: Epic+ on 10th):\n• Starter: 43% R · 12% E+\n• Bat/Bwl: 54% R · 24% E+\n• Premier: 64% R · 29% E · 7% I\n• 3x Bundle: 1 Rare+ Lock\n• Icon: 68% E · 32% I",
       true
     );
   }
