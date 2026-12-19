@@ -135,6 +135,24 @@ function phaseName(s, inn) {
   return ov <= 6 ? "Powerplay" : ov <= 15 ? "Middle Overs" : "Death Overs";
 }
 
+// Realistic base outcome weights [W, 0, 1, 2, 3, 4, 6] per Batting Intent (equal 80v80 matchup)
+const BAT_PROFILES = [
+  [ 2.0, 48.0, 34.0, 10.0, 1.0,  4.5,  0.5], // 0: Defensive (~4.7 RPO)
+  [ 3.0, 29.0, 44.0, 13.5, 2.0,  7.5,  1.0], // 1: Rotate    (~6.9 RPO)
+  [ 4.5, 31.0, 34.0, 11.5, 1.5, 13.0,  4.5], // 2: Balanced  (~8.5 RPO)
+  [ 7.2, 27.0, 27.0,  9.8, 1.0, 18.0, 10.0], // 3: Aggressive(~10.9 RPO)
+  [11.5, 26.0, 18.0,  7.0, 0.5, 20.5, 16.5]  // 4: All-Out   (~13.0 RPO)
+];
+
+// Bowling Plan multipliers [W, 0, 1, 2, 3, 4, 6] (works for both Pace & Spin)
+const BWL_PROFILES = [
+  [0.84, 1.12, 1.04, 0.94, 0.90, 0.80, 0.76], // 0: Contain
+  [0.96, 1.26, 0.84, 0.82, 0.85, 0.96, 0.94], // 1: Squeeze
+  [1.00, 1.00, 1.00, 1.00, 1.00, 1.00, 1.00], // 2: Standard
+  [1.30, 1.06, 0.90, 0.95, 1.00, 1.12, 1.08], // 3: Attack
+  [1.20, 1.10, 0.94, 0.95, 0.95, 0.92, 1.06]  // 4: Variation
+];
+
 function simSingleBall(s, inn, batT, bwlT) {
   const batTeam = s[inn.bat];
   const bwlTeam = s[inn.bwl];
@@ -143,11 +161,57 @@ function simSingleBall(s, inn, batT, bwlT) {
   const pitch = PITCHES[s.pitch] || PITCHES.sporting;
   const adv = MATRIX[batT][bwlT];
 
+  // Effective ratings with pitch match, eye-in settling, and tailender realism
   const pMod = bowler.style === "SPIN" ? pitch.spin : pitch.pace;
-  const diff = (batter.bat + pitch.bat + batter.clutch * 0.15) - (bowler.bwl + pMod + bowler.clutch * 0.15) + adv * 7;
-  const aggr = batT === 4 ? 10 : batT === 3 ? 6 : batT === 2 ? 2 : 0;
+  const settle = batter.balls >= 12 ? 4.5 : batter.balls >= 5 ? 2.5 : 0;
+  const tailPen = batter.bat < 55 ? (55 - batter.bat) * 0.4 : 0;
+  const effBat = batter.bat + pitch.bat + (batter.clutch - 75) * 0.12 + settle - tailPen;
+  const effBwl = bowler.bwl + pMod + (bowler.clutch - 75) * 0.12;
 
-  const wktProb = Math.max(0.03, Math.min(0.32, 0.095 - diff * 0.0025 + aggr * 0.006));
+  const skillDiff = Math.max(-35, Math.min(35, effBat - effBwl));
+  const netEdge = (skillDiff + adv * 5.5) / 30; // Smooth ~ -1.5 to +1.5
+
+  // Start from Batting Intent + Bowling Plan physics
+  const base = BAT_PROFILES[batT] || BAT_PROFILES[2];
+  const bMod = BWL_PROFILES[bwlT] || BWL_PROFILES[2];
+  const w = base.map((v, i) => v * bMod[i]);
+
+  // Apply match phase dynamics
+  const ph = phaseName(s, inn);
+  if (ph === "Powerplay" || ph === "Opening Over") {
+    w[0] *= 1.08; w[5] *= 1.15;
+  } else if (ph === "Death Overs" || ph === "Final Over" || s.isSuperOver) {
+    w[0] *= 1.18; w[1] *= 0.90; w[5] *= 1.08; w[6] *= 1.22;
+  }
+
+  // Smooth exponential skill + tactical scaling
+  w[0] *= Math.exp(-netEdge * 0.44); // Wicket
+  w[1] *= Math.exp(-netEdge * 0.28); // Dot
+  w[3] *= Math.exp(netEdge * 0.10);  // 2s
+  w[5] *= Math.exp(netEdge * 0.38);  // 4s
+  w[6] *= Math.exp(netEdge * 0.50);  // 6s
+
+  // Genuine tailenders rarely clear the ropes consistently
+  if (batter.bat < 50) { w[5] *= 0.60; w[6] *= 0.40; w[0] *= 1.25; }
+
+  // Clamp wicket share to realistic bounds (1.2% - 28%)
+  const nonWkt = w[1] + w[2] + w[3] + w[4] + w[5] + w[6];
+  const wktRatio = Math.max(0.012, Math.min(0.28, w[0] / (w[0] + nonWkt)));
+  const scale = (1 - wktRatio) / nonWkt;
+
+  // Weighted roll
+  let roll = Math.random();
+  let pick = 0; // 0=W, 1=0, 2=1, 3=2, 4=3, 5=4, 6=6
+  if (roll < wktRatio) {
+    pick = 0;
+  } else {
+    roll -= wktRatio;
+    for (let i = 1; i <= 6; i++) {
+      roll -= w[i] * scale;
+      if (roll <= 0 || i === 6) { pick = i; break; }
+    }
+  }
+
   const miles = [];
   let outcome = "0";
   let comm = "";
@@ -160,7 +224,7 @@ function simSingleBall(s, inn, batT, bwlT) {
   inn.part.balls++;
   const ovTag = `${inn.over}.${inn.ballInOver}`;
 
-  if (Math.random() < wktProb) {
+  if (pick === 0) {
     isWkt = true;
     inn.wkts++;
     batter.out = true;
@@ -179,13 +243,8 @@ function simSingleBall(s, inn, batT, bwlT) {
     if (inn.wkts < inn.maxWkts) inn.striker = inn.nextBat++;
   } else {
     inn.streakW = 0;
-    const rRoll = Math.random() + diff * 0.004 + aggr * 0.012;
-    let r = 0;
-    if (rRoll > 0.92) r = 6;
-    else if (rRoll > 0.74) r = 4;
-    else if (rRoll > 0.56) r = 2;
-    else if (rRoll > 0.28) r = 1;
-
+    const runsMap = [0, 0, 1, 2, 3, 4, 6];
+    const r = runsMap[pick];
     rScored = r;
     inn.runs += r;
     batter.runs += r;
@@ -195,7 +254,12 @@ function simSingleBall(s, inn, batT, bwlT) {
     if (r === 6) batter.sixes++;
     outcome = String(r);
 
-    const desc = r === 6 ? "<b>SIX!</b> Launched into the stands!" : r === 4 ? "<b>FOUR!</b> Cracked through the gap!" : r === 2 ? "2 runs" : r === 1 ? "1 run" : "Dot ball";
+    const desc =
+      r === 6 ? "<b>SIX!</b> Launched into the stands!" :
+      r === 4 ? "<b>FOUR!</b> Cracked through the gap!" :
+      r === 3 ? "3 runs — sharp running!" :
+      r === 2 ? "2 runs" :
+      r === 1 ? "1 run" : "Dot ball";
     comm = `${ovTag}  ${shortName(bowler.name, 11)} to ${shortName(batter.name, 11)} — ${desc}`;
 
     if (!s.isSuperOver) {
