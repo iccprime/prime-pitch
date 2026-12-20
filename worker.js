@@ -7,6 +7,7 @@ import { CLUB_SQLS, CLUB_MIGRATIONS, showClubHub, claimDaily, runScout, showXiCa
 import { CLUB_MATCH_SQLS, startClubMatch, resumeClubMatch, forfeitClubMatch, handleClubMatchCallback, renderMilestoneSvg, renderMatchHudSvg } from "./club_match.js";
 import { CLUB_SHOP_SQLS, showClubShop, showClubMarket, startClubTrade, handleClubShopCallback, renderClubShopSvg } from "./club_shop.js";
 import { PDRAFT_SQLS, startPrimeDraft, handleDraftDeepLinkJoin, showPrimeDraftStatus, endPrimeDraft, handlePrimeDraftCallback, renderPrimeDraftSvg } from "./prime_draft.js";
+import { CLUB_TARGET_SQLS, showClubTarget, handleClubTargetCallback, renderClubTargetSvg } from "./club_target.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 
@@ -131,7 +132,8 @@ async function handleSetup(env, origin) {
 ...CLUB_SQLS.map((q) => env.DB.prepare(q)),
     ...CLUB_MATCH_SQLS.map((q) => env.DB.prepare(q)),
     ...CLUB_SHOP_SQLS.map((q) => env.DB.prepare(q)),
-    ...PDRAFT_SQLS.map((q) => env.DB.prepare(q))
+        ...PDRAFT_SQLS.map((q) => env.DB.prepare(q)),
+    ...CLUB_TARGET_SQLS.map((q) => env.DB.prepare(q))
   ]);
 
   const wh = await tg(env, "setWebhook", { url: `${origin}/webhook`, allowed_updates: ["message", "callback_query"] });
@@ -145,6 +147,7 @@ async function handleSetup(env, origin) {
       { command: "clubshop", description: "Vault Packs & 24h Daily Desk" },
       { command: "clubmarket", description: "Live Transfer Market" },
       { command: "clubtrade", description: "Reply to trade bench players" },
+        { command: "clubtarget", description: "Lock & grind a specific target player" },
       { command: "xi", description: "View Playing XI & reorder order" },
       { command: "bench", description: "Swap bench players or release" },
       { command: "scout", description: "Free random player every hour" },
@@ -246,6 +249,7 @@ async function handleMessage(env, origin, msg) {
     if (cmd === "/clubshop") return showClubShop(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/clubmarket") return showClubMarket(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/clubtrade") return startClubTrade(env, chatId, userId, name, msg);
+    if (cmd === "/clubtarget") return showClubTarget(env, origin, chatId, userId, name, text.replace(/^\/clubtarget(?:@\S+)?\s*/i, ""), msg.message_id);
     if (cmd === "/pdraft") return startPrimeDraft(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/pdraftlive") return showPrimeDraftStatus(env, origin, chatId);
   if (cmd === "/endpdraft") return endPrimeDraft(env, chatId, name);
@@ -315,6 +319,7 @@ async function handleCallback(env, origin, cb) {
     if (data.startsWith("cm:")) return handleClubMatchCallback(env, origin, cb);
     if (data.startsWith("cs:")) return handleClubShopCallback(env, origin, cb);
     if (data.startsWith("pd:")) return handlePrimeDraftCallback(env, origin, cb);
+    if (data.startsWith("ct:")) return handleClubTargetCallback(env, origin, cb);
   const chatId = String(cb.message.chat.id);
   const msgId = cb.message.message_id;
   const toast = (text, alert = false) => tg(env, "answerCallbackQuery", { callback_query_id: cb.id, text, show_alert: alert });
@@ -427,6 +432,10 @@ export default {
           }
           if (url.pathname === "/img/pdraft") {
       const svg = await renderPrimeDraftSvg(env, url.searchParams);
+      return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+          }
+          if (url.pathname === "/img/clubtarget") {
+      const svg = await renderClubTargetSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
           }
       
