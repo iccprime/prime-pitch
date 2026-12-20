@@ -1,6 +1,7 @@
 import { esc, randId, tg, cardPngUrl, sendCardPhoto } from "./data.js";
 import { getCardById } from "./club_pool.js";
 import { ensureClubUser } from "./club.js";
+import { recordTargetWin } from "./club_target.js";
 
 export const CLUB_MATCH_SQLS = [
   `CREATE TABLE IF NOT EXISTS club_matches (
@@ -445,13 +446,54 @@ export async function resumeClubMatch(env, origin, chatId) {
   return postFreshOverMsg(env, origin, chatId, s, "", matchKb(s));
 }
 
+const FORFEIT_FINES = { 2: 60, 5: 100, 10: 160, 20: 250 };
+
 export async function forfeitClubMatch(env, chatId, userId, name) {
   const row = await env.DB.prepare("SELECT * FROM club_matches WHERE chat_id = ?").bind(chatId).first();
   if (!row) return tg(env, "sendMessage", { chat_id: chatId, text: "No active Cricket Club match." });
   const s = JSON.parse(row.state_json);
-  await delMsg(env, chatId, s.msgId);
-  await env.DB.prepare("DELETE FROM club_matches WHERE chat_id = ?").bind(chatId).run();
-  return tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `🏳️ Cricket Club match ended by <b>${esc(name)}</b>.` });
+  const uid = String(userId);
+  const isHome = uid === String(s.home?.uid);
+  const isAway = Boolean(s.away && uid === String(s.away.uid));
+  const isLive = s.phase === "live" || s.phase === "innings_break";
+
+  if (!isHome && !isAway) {
+    const mem = await tg(env, "getChatMember", { chat_id: chatId, user_id: uid });
+    const isAdmin = ["administrator", "creator"].includes(mem?.result?.status);
+    const stalled = Date.now() - row.updated_at >= 5 * 60 * 1000;
+    if (isAdmin && stalled) {
+      await delMsg(env, chatId, s.msgId);
+      await env.DB.prepare("DELETE FROM club_matches WHERE chat_id = ?").bind(chatId).run();
+      return tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `🛡️ Stalled match force-cleared by Admin <b>${esc(name)}</b> (5m+ AFK, no fines).` });
+    }
+    const who = s.away ? `<b>${esc(s.home.name)}</b> &amp; <b>${esc(s.away.name)}</b>` : `host <b>${esc(s.home.name)}</b>`;
+    return tg(env, "sendMessage", {
+      chat_id: chatId, parse_mode: "HTML",
+      text: `🚫 Only ${who} can forfeit this match!${isAdmin ? "\n<i>Admins can force-clear only if stalled 5+ minutes.</i>" : ""}`
+    });
+  }
+
+  if (!isLive) {
+    await delMsg(env, chatId, s.msgId);
+    await env.DB.prepare("DELETE FROM club_matches WHERE chat_id = ?").bind(chatId).run();
+    return tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: `🏳️ Match setup cancelled by <b>${esc(name)}</b> (No fine).` });
+  }
+
+  const fine = FORFEIT_FINES[s.overs] || 100;
+  return tg(env, "sendMessage", {
+    chat_id: chatId, parse_mode: "HTML",
+    text:
+      `🏳️  <b>CONFIRM MATCH FORFEIT?</b>\n\n` +
+      `<b>${esc(name)}</b>, quitting this live <b>${s.overs}-Over</b> match applies:\n` +
+      `• Your Penalty:  <b>-${fine} 🪙</b>  &amp;  <b>+1 Loss</b>\n` +
+      `• Opponent Reward:  <b>+${fine} 🪙</b>  &amp;  <b>+1 Win</b>`,
+    reply_markup: {
+      inline_keyboard: [[
+        { text: `🏳️ Confirm Forfeit (-${fine} 🪙)`, callback_data: `cm:ffok:${s.id}:${uid}` },
+        { text: "❌ Keep Playing", callback_data: `cm:ffno:${s.id}:${uid}` }
+      ]]
+    }
+  });
 }
 
 function calcMatchRewards(s, winnerTeam, i1, i2, t2) {
@@ -745,10 +787,20 @@ async function finalizeMatch(env, origin, chatId, s, winnerTeam, loserTeam, marg
     `👑  <b>${esc(winnerTeam.name)}:</b>  <b>+${rew.winTotal} 🪙</b>  <i>(${rew.winBase} Win + ${rew.marginBonus} ${rew.marginLabel})</i>\n` +
     `🤝  <b>${esc(loserTeam.name)}:</b>  <b>+${rew.loseTotal} 🪙</b>  <i>(${rew.loseBase} Base${loseExtra})</i>`;
 
+    let ftKb = null;
+  let finalText = fullText;
+  try {
+    const tr = await recordTargetWin(env, winnerTeam.uid, loserTeam.uid);
+    if (tr?.line) finalText += `\n\n${tr.line}`;
+    if (tr?.ready) {
+      ftKb = { inline_keyboard: [[{ text: `✨ Claim ${tr.cardName}`, callback_data: `ct:claim:${winnerTeam.uid}` }]] };
+    }
+  } catch {}
+
   const png = cardPngUrl(origin, `/img/clubmatch?chat=${encodeURIComponent(chatId)}&ft=1&t=${Date.now()}`);
-  const sentFt = await sendCardPhoto(env, chatId, png, fullText, null, fullText);
+  const sentFt = await sendCardPhoto(env, chatId, png, finalText, ftKb, finalText);
   if (!sentFt?.result?.message_id) {
-    await tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: fullText });
+    await tg(env, "sendMessage", { chat_id: chatId, parse_mode: "HTML", text: finalText, reply_markup: ftKb });
   }
 
   try {
@@ -892,6 +944,42 @@ export async function handleClubMatchCallback(env, origin, cb) {
     await env.DB.prepare("DELETE FROM club_matches WHERE chat_id = ?").bind(chatId).run();
     await toast("Cancelled");
     return delMsg(env, chatId, s.msgId);
+  }
+    if (act === "ffno") {
+    if (uid !== parts[3]) return toast("Only the captain who requested forfeit can tap this!", true);
+    await toast("Match continues!");
+    try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: cb.message.message_id }); } catch {}
+    return;
+  }
+
+  if (act === "ffok") {
+    if (uid !== parts[3]) return toast("Only the forfeiting captain can confirm!", true);
+    if (s.phase !== "live" && s.phase !== "innings_break") return toast("Match is no longer live!", true);
+    const del = await env.DB.prepare("DELETE FROM club_matches WHERE chat_id = ? AND match_id = ?").bind(chatId, mid).run();
+    if (!del.meta?.changes) return toast("Match already ended!");
+
+    const fine = FORFEIT_FINES[s.overs] || 100;
+    const quitter = uid === s.home.uid ? s.home : s.away;
+    const winner = uid === s.home.uid ? s.away : s.home;
+
+    try {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE club_users SET losses = losses + 1, coins = MAX(0, coins - ?) WHERE user_id = ?").bind(fine, quitter.uid),
+        env.DB.prepare("UPDATE club_users SET wins = wins + 1, coins = coins + ? WHERE user_id = ?").bind(fine, winner.uid)
+      ]);
+    } catch {}
+
+    await delMsg(env, chatId, s.msgId);
+    await toast(`Forfeited (-${fine} Coins)`);
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: cb.message.message_id, parse_mode: "HTML",
+      text:
+        `🏳️  <b>MATCH FORFEITED  ·  ${s.overs} OVERS</b>\n\n` +
+        `<b>${esc(quitter.name)}</b> (<i>${esc(quitter.club)}</i>) conceded the match.\n\n` +
+        `🏆  <b>${esc(winner.name)}:</b>  <b>+${fine} 🪙</b>  <i>(+1 Win)</i>\n` +
+        `💸  <b>${esc(quitter.name)}:</b>  <b>-${fine} 🪙 Fine</b>  <i>(+1 Loss)</i>\n\n` +
+        `<i>Note: Forfeit wins do not count toward Target Contracts.</i>`
+    });
   }
 
   if (act === "fmt") {
