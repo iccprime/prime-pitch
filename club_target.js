@@ -58,12 +58,12 @@ function dayKey() {
 }
 
 export function getTargetSpec(ovr) {
-  if (ovr >= 98) return { fee: 5800, wins: 15, tier: "GOAT PEAK",  isIcon: true,  col: "#FF4D6D" };
-  if (ovr >= 96) return { fee: 4000, wins: 12, tier: "LEGEND",     isIcon: true,  col: "#FB923C" };
-  if (ovr >= 93) return { fee: 2500, wins: 10, tier: "SUPER ICON", isIcon: true,  col: "#F5B841" };
-  if (ovr >= 91) return { fee: 1500, wins: 8,  tier: "ICON",       isIcon: true,  col: "#D4AF37" };
-  if (ovr >= 88) return { fee: 1250, wins: 6,  tier: "ELITE",      isIcon: false, col: "#34D399" };
-  if (ovr >= 82) return { fee: 900,  wins: 5,  tier: "EPIC",       isIcon: false, col: "#A855F7" };
+  if (ovr >= 98) return { fee: 5800, wins: 25, tier: "GOAT PEAK",  isIcon: true,  col: "#FF4D6D" };
+  if (ovr >= 96) return { fee: 4000, wins: 18, tier: "LEGEND",     isIcon: true,  col: "#FB923C" };
+  if (ovr >= 93) return { fee: 2500, wins: 14, tier: "SUPER ICON", isIcon: true,  col: "#F5B841" };
+  if (ovr >= 91) return { fee: 1500, wins: 10, tier: "ICON",       isIcon: true,  col: "#D4AF37" };
+  if (ovr >= 88) return { fee: 1250, wins: 8,  tier: "ELITE",      isIcon: false, col: "#34D399" };
+  if (ovr >= 82) return { fee: 900,  wins: 6,  tier: "EPIC",       isIcon: false, col: "#A855F7" };
   if (ovr >= 75) return { fee: 450,  wins: 3,  tier: "RARE",       isIcon: false, col: "#38BDF8" };
   return           { fee: 200,  wins: 1,  tier: "COMMON",     isIcon: false, col: "#94A3B8" };
 }
@@ -95,7 +95,7 @@ function buildActiveView(userId, active, card, wk) {
     : `🎯  <b>ACTIVE TARGET  ·  ${esc(card.name.toUpperCase())} (${card.ovr})</b>\n\n` +
       `🏆  <b>Progress:</b>  <code>${active.wins_done}/${active.wins_req} Wins</code>  (${pct}%)\n` +
       `📅  <b>Weekly Cap:</b>  ${wk.total}/2 Used  ·  Resets in ${weekTimeLeft()}\n` +
-      `<i>Win completed /play matches to progress (up to 4 wins/day vs same opponent).</i>`;
+            `<i>Win 10 or 20 Over /play matches to progress (up to 4 wins/day vs same opponent).</i>`;
 
   const kb = ready
     ? { inline_keyboard: [[{ text: `✨ Claim ${card.name}`, callback_data: `ct:claim:${userId}` }]] }
@@ -114,7 +114,7 @@ async function buildOfferView(env, userId, card) {
   const wk = await getWeeklyUsage(env, userId);
   const active = await env.DB.prepare("SELECT card_id FROM club_targets WHERE user_id = ?").bind(userId).first();
 
-  let note = `<i>100% Tradeable upon completion · 4 wins/day limit vs same opponent.</i>`;
+    let note = `<i>10 &amp; 20 Over wins only · 100% Tradeable · 4 wins/day limit vs same opponent.</i>`;
   const rows = [];
   if (owned) {
     note = `⚠️  <i>You already own ${esc(card.name)} — no catalog duplicates allowed.</i>`;
@@ -207,11 +207,20 @@ export async function showClubTarget(env, origin, chatId, userId, firstName, que
 }
 
 // Called ONLY from finalizeMatch (real completed matches — never forfeits)
-export async function recordTargetWin(env, winnerUid, loserUid) {
+export async function recordTargetWin(env, winnerUid, loserUid, overs = 10) {
   await ensureTargetSchema(env);
   const active = await env.DB.prepare("SELECT * FROM club_targets WHERE user_id = ?").bind(winnerUid).first();
   if (!active) return null;
   const card = getCardById(active.card_id);
+  if (!card) return null;
+
+  if (Number(overs) < 10) {
+    return {
+      line: `🎯  <b>Target Progress:</b>  <b>${esc(card.name)}</b> (${active.wins_done}/${active.wins_req})  <i>· Only 10 &amp; 20 Over wins count</i>`,
+      ready: false,
+      cardName: card.name
+    };
+  }
   if (!card) return null;
 
   if (active.wins_done >= active.wins_req) {
@@ -468,15 +477,15 @@ export async function renderClubTargetSvg(env, params) {
 
   // 1) GUIDE & TIER SHEET (800x460)
   if (v === "guide") {
-    const tiers = [
+        const tiers = [
       ["74 &amp; BELOW", "200 COINS", "1 WIN", "#94A3B8"],
       ["75 – 81 OVR", "450 COINS", "3 WINS", "#38BDF8"],
-      ["82 – 87 OVR", "900 COINS", "5 WINS", "#A855F7"],
-      ["88 – 90 OVR", "1,250 COINS", "6 WINS", "#34D399"],
-      ["91 – 92 ICON", "1,500 COINS", "8 WINS", "#D4AF37"],
-      ["93 – 95 ICON", "2,500 COINS", "10 WINS", "#F5B841"],
-      ["96 – 97 LEGEND", "4,000 COINS", "12 WINS", "#FB923C"],
-      ["98 – 99 GOAT", "5,800 COINS", "15 WINS", "#FF4D6D"]
+      ["82 – 87 OVR", "900 COINS", "6 WINS", "#A855F7"],
+      ["88 – 90 OVR", "1,250 COINS", "8 WINS", "#34D399"],
+      ["91 – 92 ICON", "1,500 COINS", "10 WINS", "#D4AF37"],
+      ["93 – 95 ICON", "2,500 COINS", "14 WINS", "#F5B841"],
+      ["96 – 97 LEGEND", "4,000 COINS", "18 WINS", "#FB923C"],
+      ["98 – 99 GOAT", "5,800 COINS", "25 WINS", "#FF4D6D"]
     ];
     const grid = tiers.map((t, i) => {
       const colIdx = i < 4 ? 0 : 1;
@@ -538,7 +547,7 @@ export async function renderClubTargetSvg(env, params) {
       <text x="734" y="286" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="18" font-weight="900" text-anchor="end">${active.wins_done} / ${active.wins_req} WINS</text>
       <rect x="300" y="308" width="432" height="16" rx="8" fill="#1E2230"/>
       <rect x="300" y="308" width="${barW}" height="16" rx="8" fill="${done ? "#34D399" : spec.col}"/>
-      <text x="300" y="346" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800">100% TRADEABLE ON CLAIM  ·  MAX 4 WINS/DAY VS SAME OPPONENT</text>`;
+            <text x="300" y="346" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="800">10 &amp; 20 OVER WINS ONLY  ·  MAX 4/DAY VS SAME OPPONENT</text>`;
   } else {
     bottomBox = `
       <rect x="278" y="254" width="230" height="106" rx="14" fill="#10131E" stroke="#D4AF37" stroke-opacity="0.55" stroke-width="1.5"/>
@@ -549,7 +558,7 @@ export async function renderClubTargetSvg(env, params) {
       <rect x="526" y="254" width="230" height="106" rx="14" fill="#10131E" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.5"/>
       <text x="641" y="284" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" letter-spacing="2" text-anchor="middle">MATCH OBJECTIVE</text>
       <text x="641" y="328" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="30" font-weight="900" text-anchor="middle">${spec.wins} WIN${spec.wins > 1 ? "S" : ""}</text>
-      <text x="641" y="350" fill="#64748B" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="800" text-anchor="middle">100% TRADEABLE CARD</text>`;
+            <text x="641" y="350" fill="#64748B" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="800" text-anchor="middle">10 &amp; 20 OV WINS ONLY</text>`;
   }
 
   return `<?xml version="1.0" encoding="UTF-8"?>
