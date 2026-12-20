@@ -790,7 +790,7 @@ async function finalizeMatch(env, origin, chatId, s, winnerTeam, loserTeam, marg
     let ftKb = null;
   let finalText = fullText;
   try {
-    const tr = await recordTargetWin(env, winnerTeam.uid, loserTeam.uid);
+    const tr = await recordTargetWin(env, winnerTeam.uid, loserTeam.uid, s.overs);
     if (tr?.line) finalText += `\n\n${tr.line}`;
     if (tr?.ready) {
       ftKb = { inline_keyboard: [[{ text: `✨ Claim ${tr.cardName}`, callback_data: `ct:claim:${winnerTeam.uid}` }]] };
