@@ -33,7 +33,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let _allCache = null;
 function allCards() {
-  if (!_allCache) _allCache = CLUB_POOL.map(unpackCard);
+  if (!_allCache) _allCache = CLUB_POOL.map((row) => unpackCard(row, 0));
   return _allCache;
 }
 
@@ -186,15 +186,17 @@ export async function showClubTarget(env, origin, chatId, userId, firstName, que
   const ownedSet = new Set((ownedRes.results || []).map((r) => r.card_id));
   const top = matches.slice(0, 8);
   const rows = [];
+    const btnLbl = (c) => `${c.name} (${c.ovr}${c.edition ? ` · ${c.edition.slice(0, 7)}` : ""}${ownedSet.has(c.id) ? " ✅" : ""})`;
   for (let i = 0; i < top.length; i += 2) {
     const a = top[i];
-    const r = [{ text: `${a.name} (${a.ovr}${ownedSet.has(a.id) ? " ✅" : ""})`, callback_data: `ct:pick:${userId}:${a.id}` }];
+    const r = [{ text: btnLbl(a), callback_data: `ct:pick:${userId}:${a.id}` }];
     if (top[i + 1]) {
       const b = top[i + 1];
-      r.push({ text: `${b.name} (${b.ovr}${ownedSet.has(b.id) ? " ✅" : ""})`, callback_data: `ct:pick:${userId}:${b.id}` });
+      r.push({ text: btnLbl(b), callback_data: `ct:pick:${userId}:${b.id}` });
     }
     rows.push(r);
   }
+
   rows.push([{ text: "❌ Close", callback_data: `ct:close:${userId}` }]);
 
   return tg(env, "sendMessage", {
@@ -541,7 +543,7 @@ export async function renderClubTargetSvg(env, params) {
     bottomBox = `
       <rect x="278" y="254" width="230" height="106" rx="14" fill="#10131E" stroke="#D4AF37" stroke-opacity="0.55" stroke-width="1.5"/>
       <text x="393" y="284" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="12" font-weight="900" letter-spacing="2" text-anchor="middle">SIGNING FEE</text>
-      <text x="393" y="328" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="30" font-weight="900" text-anchor="middle">${spec.fee.toLocaleString()} 🪙</text>
+            <text x="393" y="328" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="25" font-weight="900" text-anchor="middle">${spec.fee.toLocaleString()} COINS</text>
       <text x="393" y="350" fill="#64748B" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="800" text-anchor="middle">WALLET: ${(u?.coins || 0).toLocaleString()} COINS</text>
 
       <rect x="526" y="254" width="230" height="106" rx="14" fill="#10131E" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.5"/>
