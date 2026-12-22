@@ -5,7 +5,7 @@ import { startHilo, handleHiloCallback, endHilo, renderHiloSvg, HILO_TABLE_SQL }
 import { startClash, nextClashBall, handleClashCallback, endClash, renderClashSvg, CLASH_TABLE_SQL, CLASH_HIST_SQL } from "./clash.js";
 import { CLUB_SQLS, CLUB_MIGRATIONS, showClubHub, claimDaily, runScout, showXiCard, showBench, autoSetXi, renameClub, clubHelpText, handleClubCallback, renderClubCardSvg, renderClubXiSvg, renderClubHubSvg, showClubCareer, renderClubStatsSvg } from "./club.js";
 import { CLUB_MATCH_SQLS, startClubMatch, resumeClubMatch, forfeitClubMatch, handleClubMatchCallback, renderMilestoneSvg, renderMatchHudSvg } from "./club_match.js";
-import { CLUB_SHOP_SQLS, showClubShop, showClubMarket, startClubTrade, handleClubShopCallback, renderClubShopSvg } from "./club_shop.js";
+import { CLUB_SHOP_SQLS, showClubShop, showClubMarket, startClubTrade, handleClubShopCallback, renderClubShopSvg, sanitizeUserXi, sanitizeAllClubsXi } from "./club_shop.js";
 import { PDRAFT_SQLS, startPrimeDraft, handleDraftDeepLinkJoin, showPrimeDraftStatus, endPrimeDraft, handlePrimeDraftCallback, renderPrimeDraftSvg } from "./prime_draft.js";
 import { CLUB_TARGET_SQLS, showClubTarget, handleClubTargetCallback, renderClubTargetSvg } from "./club_target.js";
 const HINT_WAIT_MS = 15000;
