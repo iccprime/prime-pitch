@@ -10,6 +10,7 @@ import { PDRAFT_SQLS, startPrimeDraft, handleDraftDeepLinkJoin, showPrimeDraftSt
 import { CLUB_TARGET_SQLS, showClubTarget, handleClubTargetCallback, renderClubTargetSvg } from "./club_target.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
+const MAINTENANCE = true;
 
 function editDist(a, b) {
   const m = a.length, n = b.length;
@@ -179,6 +180,14 @@ async function handleMessage(env, origin, msg) {
   const name = msg.from.first_name || "Player";
   const text = msg.text.trim();
   const cmd = text.split(/\s+/)[0].toLowerCase().split("@")[0];
+    if (MAINTENANCE && text.startsWith("/")) {
+    return tg(env, "sendMessage", {
+      chat_id: chatId,
+      reply_to_message_id: msg.message_id,
+      parse_mode: "HTML",
+      text: "🛠️ <b>PRIME PITCH · SCHEDULED MAINTENANCE</b>\n\nWe're rolling out economy upgrades, squad balance fixes, and new quest missions. All clubs, cards, and coins remain completely safe.\n\n⏳ <i>Back online shortly. Thank you for your patience.</i>"
+    });
+    }
   if (cmd === "/start" && text.includes("pjoin_")) {
     const cupId = text.split("pjoin_")[1]?.trim().split(/\s+/)[0];
     if (cupId) return handleDraftDeepLinkJoin(env, origin, userId, name, cupId);
