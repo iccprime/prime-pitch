@@ -11,6 +11,7 @@ import { CLUB_TARGET_SQLS, showClubTarget, handleClubTargetCallback, renderClubT
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 const MAINTENANCE = true;
+const ADMIN_ID = "8831430700";
 const BOT_USERNAME = "primepitch_bot";
 const BOT_CMDS = new Set([
   "/start", "/pitch", "/journey", "/endjourney", "/hilo", "/endhilo",
