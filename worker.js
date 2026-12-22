@@ -237,13 +237,13 @@ async function handleMessage(env, origin, msg) {
         if (cmd === "/club") return showClubHub(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/daily") return claimDaily(env, chatId, userId, name, msg.message_id);
   if (cmd === "/scout") return runScout(env, origin, chatId, userId, name, msg.message_id);
-  if (cmd === "/xi") return showXiCard(env, origin, chatId, userId, name, msg.message_id);
+    if (cmd === "/xi") { await sanitizeUserXi(env, userId); return showXiCard(env, origin, chatId, userId, name, msg.message_id); }
   if (cmd === "/bench") return showBench(env, chatId, userId, name, msg.message_id);
-  if (cmd === "/autoset") { await autoSetXi(env, chatId, userId, name); return showXiCard(env, origin, chatId, userId, name, msg.message_id); }
+    if (cmd === "/autoset") { await autoSetXi(env, chatId, userId, name); await sanitizeUserXi(env, userId); return showXiCard(env, origin, chatId, userId, name, msg.message_id); }
     if (cmd === "/rename") return renameClub(env, chatId, userId, name, text.replace(/^\/rename(?:@\S+)?\s*/i, ""), msg.message_id);
       if (cmd === "/clubstats") return showClubCareer(env, origin, chatId, userId, name, text.replace(/^\/clubstats(?:@\S+)?\s*/i, ""), msg.message_id);
   if (cmd === "/clubhelp") return tg(env, "sendMessage", { chat_id: chatId, reply_to_message_id: msg.message_id, parse_mode: "HTML", text: clubHelpText() });
-    if (cmd === "/play") return startClubMatch(env, chatId, userId, name, 5, msg.message_id);
+      if (cmd === "/play") { await sanitizeUserXi(env, userId); return startClubMatch(env, chatId, userId, name, 5, msg.message_id); }
     if (cmd === "/resume") return resumeClubMatch(env, origin, chatId);
   if (cmd === "/forfeit") return forfeitClubMatch(env, chatId, userId, name);
     if (cmd === "/clubshop") return showClubShop(env, origin, chatId, userId, name, msg.message_id);
