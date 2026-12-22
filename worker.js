@@ -135,7 +135,7 @@ async function handleSetup(env, origin) {
         ...PDRAFT_SQLS.map((q) => env.DB.prepare(q)),
     ...CLUB_TARGET_SQLS.map((q) => env.DB.prepare(q))
   ]);
-
+  await sanitizeAllClubsXi(env);
   const wh = await tg(env, "setWebhook", { url: `${origin}/webhook`, allowed_updates: ["message", "callback_query"] });
   await tg(env, "setMyCommands", {
         commands: [
