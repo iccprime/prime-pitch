@@ -11,6 +11,17 @@ import { CLUB_TARGET_SQLS, showClubTarget, handleClubTargetCallback, renderClubT
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 const MAINTENANCE = true;
+const BOT_USERNAME = "primepitch_bot";
+const BOT_CMDS = new Set([
+  "/start", "/pitch", "/journey", "/endjourney", "/hilo", "/endhilo",
+  "/clash", "/endclash", "/nextball", "/pcard", "/ptable",
+  "/club", "/daily", "/scout", "/xi", "/bench", "/autoset", "/rename",
+  "/clubstats", "/clubhelp", "/play", "/resume", "/forfeit",
+  "/clubshop", "/clubmarket", "/clubtrade", "/clubtarget", "/clubquests",
+  "/clubtour", "/clubevo", "/clubforge",
+  "/pdraft", "/pdraftlive", "/endpdraft"
+]);
+
 
 function editDist(a, b) {
   const m = a.length, n = b.length;
@@ -179,8 +190,9 @@ async function handleMessage(env, origin, msg) {
   const userId = String(msg.from.id);
   const name = msg.from.first_name || "Player";
   const text = msg.text.trim();
-  const cmd = text.split(/\s+/)[0].toLowerCase().split("@")[0];
-    if (MAINTENANCE && text.startsWith("/")) {
+  const [cmd, targetBot] = text.startsWith("/") ? text.split(/\s+/)[0].toLowerCase().split("@") : ["", ""];
+  if (targetBot && targetBot !== BOT_USERNAME) return;
+  if (MAINTENANCE && userId !== ADMIN_ID && BOT_CMDS.has(cmd)) {
     return tg(env, "sendMessage", {
       chat_id: chatId,
       reply_to_message_id: msg.message_id,
