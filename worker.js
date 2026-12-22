@@ -312,6 +312,13 @@ async function handleMessage(env, origin, msg) {
 }
 
 async function handleCallback(env, origin, cb) {
+    if (MAINTENANCE) {
+    return tg(env, "answerCallbackQuery", {
+      callback_query_id: cb.id,
+      text: "🛠️ Prime Pitch is under scheduled maintenance. All squads and coins are safe — back live shortly!",
+      show_alert: true
+    });
+    }
   const data = cb.data || "";
   if (data.startsWith("hl:")) return handleHiloCallback(env, origin, cb);
     if (data.startsWith("cl:")) return handleClashCallback(env, origin, cb);
