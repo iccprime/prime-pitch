@@ -933,3 +933,75 @@ export async function renderClubShopSvg(env, params) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="460"><rect width="800" height="460" fill="#07080C"/></svg>`;
         }
                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      
+// =========================================================================
+// WORLDWIDE OPTION B SANITIZER (Strictly 1 Edition Per Player Name in XI)
+// =========================================================================
+const _normPlayerName = (n) => String(n || "").trim().toLowerCase();
+
+export async function sanitizeUserXi(env, userId) {
+  const res = await env.DB.prepare(
+    "SELECT uid, card_id, xi_slot, upgrade FROM club_cards WHERE user_id = ? AND xi_slot >= 0"
+  ).bind(String(userId)).all();
+  const rows = (res.results || [])
+    .map((r) => ({ ...r, card: getCardById(r.card_id, r.upgrade || 0) }))
+    .filter((x) => x.card);
+
+  const xi = rows.filter((r) => r.xi_slot >= 1 && r.xi_slot <= 11).sort((a, b) => a.xi_slot - b.xi_slot);
+  const bench = rows.filter((r) => r.xi_slot === 0);
+
+  const byName = new Map();
+  for (const r of xi) {
+    const k = _normPlayerName(r.card.name);
+    if (!byName.has(k)) byName.set(k, []);
+    byName.get(k).push(r);
+  }
+
+  const statSum = (c) => (c.bat || 0) + (c.bwl || 0) + (c.clutch || 0);
+  const demote = [];
+  const keptNames = new Set();
+
+  for (const [k, group] of byName.entries()) {
+    keptNames.add(k);
+    if (group.length > 1) {
+      group.sort((a, b) =>
+        b.card.ovr - a.card.ovr ||
+        statSum(b.card) - statSum(a.card) ||
+        a.xi_slot - b.xi_slot
+      );
+      for (let i = 1; i < group.length; i++) demote.push(group[i]);
+    }
+  }
+
+  if (!demote.length) return 0;
+
+  const stmts = [];
+  const freedSlots = [];
+  for (const d of demote) {
+    freedSlots.push(d.xi_slot);
+    stmts.push(env.DB.prepare("UPDATE club_cards SET xi_slot = 0 WHERE uid = ?").bind(d.uid));
+  }
+
+  bench.sort((a, b) => b.card.ovr - a.card.ovr || statSum(b.card) - statSum(a.card));
+  const usedBench = new Set();
+  for (const slot of freedSlots) {
+    const rep = bench.find((b) => !usedBench.has(b.uid) && !keptNames.has(_normPlayerName(b.card.name)));
+    if (rep) {
+      usedBench.add(rep.uid);
+      keptNames.add(_normPlayerName(rep.card.name));
+      stmts.push(env.DB.prepare("UPDATE club_cards SET xi_slot = ? WHERE uid = ?").bind(slot, rep.uid));
+    }
+  }
+
+  if (stmts.length) await env.DB.batch(stmts);
+  return demote.length;
+}
+
+export async function sanitizeAllClubsXi(env) {
+  const res = await env.DB.prepare("SELECT DISTINCT user_id FROM club_cards WHERE xi_slot > 0").all();
+  let fixedClubs = 0, movedCards = 0;
+  for (const r of res.results || []) {
+    const moved = await sanitizeUserXi(env, r.user_id);
+    if (moved > 0) { fixedClubs++; movedCards += moved; }
+  }
+  return { fixedClubs, movedCards };
+}
