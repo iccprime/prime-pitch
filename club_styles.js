@@ -461,12 +461,11 @@ export function renderCard2Svg(card, photoUri = null, opts = {}) {
 // =========================================================================
 // 6. PITCH-VIEW /xi FORMATION BOARD 2.0 SVG (1120 x 1300 Stadium Turf)
 // =========================================================================
-export function renderXiPitch2Svg(clubName, xiRows, photosMap = {}, opts = {}) {
+  export function renderXiPitch2Svg(clubName, xiRows, photosMap = {}, opts = {}) {
   const FONT = "system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
   const sorted = [...(xiRows || [])].sort((a, b) => (a.xi_slot || 99) - (b.xi_slot || 99)).slice(0, 11);
   const stats = calcSquadChem(sorted, opts.captainUid || 0);
 
-  // 3-4-4 Batting Order Formation (Slots 1-3, 4-7, 8-11)
   const cardW = 244, cardH = 326;
   const coords = [];
   for (let i = 0; i < 3; i++) coords.push({ x: 158 + i * (cardW + 36), y: 156 });
@@ -477,14 +476,17 @@ export function renderXiPitch2Svg(clubName, xiRows, photosMap = {}, opts = {}) {
   let cardsSvg = "";
   let totalPlayStyles = 0;
 
+  // Sleek chamfered octagon matching the single card
+  const sp = `M 20 2 L ${cardW - 20} 2 L ${cardW - 2} 20 L ${cardW - 2} ${cardH - 20} L ${cardW - 20} ${cardH - 2} L 20 ${cardH - 2} L 2 ${cardH - 20} L 2 20 Z`;
+
   for (let i = 0; i < 11; i++) {
     const pos = coords[i];
     const row = sorted[i];
     if (!row || !row.card) {
       cardsSvg += `
         <g transform="translate(${pos.x},${pos.y})">
-          <rect width="${cardW}" height="${cardH}" rx="20" fill="#06140E" fill-opacity="0.75" stroke="#1E4D37" stroke-dasharray="6,6" stroke-width="2"/>
-          <text x="${cardW / 2}" y="${cardH / 2}" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="800" fill="#475569">EMPTY SLOT #${i + 1}</text>
+          <path d="${sp}" fill="#080D16" fill-opacity="0.82" stroke="#1E293B" stroke-dasharray="6,6" stroke-width="2"/>
+          <text x="${cardW / 2}" y="${cardH / 2}" text-anchor="middle" font-family="${FONT}" font-size="15" font-weight="800" fill="#475569">EMPTY SLOT #${i + 1}</text>
         </g>`;
       continue;
     }
@@ -499,7 +501,6 @@ export function renderXiPitch2Svg(clubName, xiRows, photosMap = {}, opts = {}) {
 
     const gid = `xg${i}`;
     const cid = `xc${i}`;
-    const sp = `M 28 2 L ${cardW - 28} 2 L ${cardW - 2} 28 L ${cardW - 2} ${cardH - 50} C ${cardW - 2} ${cardH - 18} ${cardW - 56} ${cardH - 8} ${cardW / 2} ${cardH - 2} C 56 ${cardH - 8} 2 ${cardH - 18} 2 ${cardH - 50} L 2 28 Z`;
 
     defsExtra += `
       <linearGradient id="${gid}" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -510,80 +511,87 @@ export function renderXiPitch2Svg(clubName, xiRows, photosMap = {}, opts = {}) {
       <clipPath id="${cid}"><path d="${sp}"/></clipPath>`;
 
     const uri = photosMap[c.id] || photosMap[row.card_id] || null;
+    // Full edge-to-edge photo (zero left/right seams)
     const imgEl = uri
-      ? `<image href="${uri}" x="24" y="14" width="${cardW - 36}" height="218" preserveAspectRatio="xMidYMin slice"/>`
-      : `<circle cx="${cardW / 2 + 8}" cy="116" r="56" fill="${t.bg2}" stroke="${t.border1}" stroke-width="2" opacity="0.8"/>
-         <text x="${cardW / 2 + 8}" y="132" text-anchor="middle" font-family="${FONT}" font-size="40" font-weight="900" fill="${t.accent}">${esc(initialsOf(c.name))}</text>`;
+      ? `<image href="${uri}" x="0" y="0" width="${cardW}" height="248" preserveAspectRatio="xMidYMin slice"/>`
+      : `<polygon points="${cardW / 2},62 ${cardW / 2 + 54},122 ${cardW / 2},182 ${cardW / 2 - 54},122" fill="${t.bg2}" stroke="${t.border1}" stroke-opacity="0.7" stroke-width="2"/>
+         <text x="${cardW / 2}" y="137" text-anchor="middle" font-family="${FONT}" font-size="40" font-weight="900" fill="${t.accent}">${esc(initialsOf(c.name))}</text>`;
 
     let psDots = "";
     pss.forEach((p, idx) => {
-      const py = 54 + idx * 32;
+      const py = 54 + idx * 30;
       psDots += `
-        <circle cx="${cardW - 26}" cy="${py}" r="13" fill="${p.bg}" stroke="${p.border}" stroke-width="1.6"/>
-        ${psVectorIcon(p.id, cardW - 33, py - 7, 14, p.color)}
+        <circle cx="${cardW - 24}" cy="${py}" r="12" fill="${p.bg}" stroke="${p.border}" stroke-width="1.5"/>
+        ${psVectorIcon(p.id, cardW - 30, py - 6, 12, p.color)}
       `;
     });
 
     const upgTag = upg > 0
-      ? `<rect x="14" y="106" width="44" height="18" rx="9" fill="#422006" stroke="#FDE047" stroke-width="1"/>
-         <text x="36" y="119" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="900" fill="#FDE047">+${upg}</text>`
+      ? `<rect x="14" y="102" width="44" height="18" rx="9" fill="#422006" stroke="#FDE047" stroke-width="1"/>
+         <text x="36" y="115" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="900" fill="#FDE047">+${upg}</text>`
       : "";
 
     const capBadge = isCap
-      ? `<circle cx="${cardW / 2}" cy="24" r="16" fill="#FACC15" stroke="#422006" stroke-width="2.5"/>
-         <text x="${cardW / 2}" y="30" text-anchor="middle" font-family="${FONT}" font-size="17" font-weight="900" fill="#1C1917">C</text>`
+      ? `<circle cx="${cardW / 2}" cy="24" r="15" fill="#FACC15" stroke="#1C1917" stroke-width="2.5"/>
+         <text x="${cardW / 2}" y="30" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="900" fill="#1C1917">C</text>`
       : "";
 
     const dispName = shortLastName(c.name).toUpperCase();
 
     cardsSvg += `
       <g transform="translate(${pos.x},${pos.y})">
-        <path d="${sp}" fill="url(#${gid})" stroke="${isCap ? "#FDE047" : t.border1}" stroke-width="${isCap ? 3.5 : 2.6}"/>
+        <path d="${sp}" fill="url(#${gid})" stroke="${isCap ? "#FDE047" : t.border1}" stroke-width="${isCap ? 3.2 : 2.2}"/>
         <g clip-path="url(#${cid})">
           ${imgEl}
-          ${t.holo ? `<polygon points="0,70 115,0 150,0 0,105" fill="url(#xiHolo)" opacity="0.24"/>` : ""}
-          <rect x="0" y="152" width="${cardW}" height="${cardH - 150}" fill="url(#xiFade)"/>
+          ${t.holo ? `<polygon points="0,70 115,0 150,0 0,105" fill="url(#xiHolo)" opacity="0.22"/>` : ""}
+          <rect x="0" y="136" width="${cardW}" height="${cardH - 134}" fill="url(#xiFade)"/>
         </g>
 
-        <rect x="12" y="12" width="58" height="86" rx="12" fill="${t.pillBg}" fill-opacity="0.92" stroke="${t.border1}" stroke-opacity="0.75" stroke-width="1.3"/>
-        <text x="41" y="48" text-anchor="middle" font-family="${FONT}" font-size="31" font-weight="900" fill="${t.accent}">${c.ovr}</text>
-        <line x1="22" y1="56" x2="60" y2="56" stroke="${t.border2}" stroke-opacity="0.6" stroke-width="1"/>
-        <text x="41" y="74" text-anchor="middle" font-family="${FONT}" font-size="12" font-weight="900" fill="${t.text}">${esc(c.role)}</text>
-        <text x="41" y="90" text-anchor="middle" font-family="${FONT}" font-size="10" font-weight="800" fill="#94A3B8">${esc(String(c.nat || "INT").toUpperCase())}</text>
+        <!-- High-Contrast OVR Pill -->
+        <rect x="12" y="12" width="56" height="84" rx="10" fill="${t.pillBg}" fill-opacity="0.90" stroke="${t.border1}" stroke-opacity="0.7" stroke-width="1.2"/>
+        <text x="40" y="46" text-anchor="middle" font-family="${FONT}" font-size="30" font-weight="900" fill="${t.accent}">${c.ovr}</text>
+        <line x1="22" y1="54" x2="58" y2="54" stroke="${t.border2}" stroke-opacity="0.6" stroke-width="1"/>
+        <text x="40" y="71" text-anchor="middle" font-family="${FONT}" font-size="11.5" font-weight="900" fill="${t.text}">${esc(c.role)}</text>
+        <text x="40" y="87" text-anchor="middle" font-family="${FONT}" font-size="9.5" font-weight="800" fill="#94A3B8">${esc(String(c.nat || "INT").toUpperCase())}</text>
         ${upgTag}
 
-        <rect x="${cardW - 48}" y="12" width="36" height="24" rx="10" fill="#06080E" fill-opacity="0.90" stroke="${t.border2}" stroke-width="1.1"/>
-        <text x="${cardW - 30}" y="28" text-anchor="middle" font-family="${FONT}" font-size="12" font-weight="900" fill="#E2E8F0">#${row.xi_slot || (i + 1)}</text>
+        <!-- Slot Pill -->
+        <rect x="${cardW - 46}" y="12" width="34" height="22" rx="8" fill="#06080E" fill-opacity="0.90" stroke="${t.border2}" stroke-width="1"/>
+        <text x="${cardW - 29}" y="27" text-anchor="middle" font-family="${FONT}" font-size="11.5" font-weight="900" fill="#E2E8F0">#${row.xi_slot || (i + 1)}</text>
         ${psDots}
         ${capBadge}
 
-        <line x1="22" y1="230" x2="${cardW - 22}" y2="230" stroke="${t.border1}" stroke-opacity="0.5" stroke-width="1.2"/>
-        <text x="${cardW / 2}" y="256" text-anchor="middle" font-family="${FONT}" font-size="${dispName.length > 12 ? 16 : 19}" font-weight="900" letter-spacing="0.6" fill="#FFFFFF">${esc(dispName)}</text>
+        <!-- Nameplate -->
+        <line x1="20" y1="228" x2="${cardW - 20}" y2="228" stroke="${t.border1}" stroke-opacity="0.45" stroke-width="1.2"/>
+        <text x="${cardW / 2}" y="254" text-anchor="middle" font-family="${FONT}" font-size="${dispName.length > 13 ? 15.5 : 18.5}" font-weight="900" letter-spacing="0.6" fill="#FFFFFF">${esc(dispName)}</text>
 
-        <rect x="20" y="266" width="${cardW - 40}" height="32" rx="10" fill="#05080F" fill-opacity="0.86" stroke="${t.border2}" stroke-opacity="0.45"/>
-        <text x="${cardW / 2}" y="287" text-anchor="middle" font-family="${FONT}" font-size="12.5" font-weight="800" fill="#CBD5E1">
-          <tspan fill="#94A3B8">BAT </tspan><tspan fill="#FFFFFF">${c.bat}</tspan>
-          <tspan fill="#475569"> · </tspan>
-          <tspan fill="#94A3B8">BWL </tspan><tspan fill="#FFFFFF">${c.bwl}</tspan>
-          <tspan fill="#475569"> · </tspan>
-          <tspan fill="#94A3B8">CLT </tspan><tspan fill="${t.accent}">${c.clutch}</tspan>
-        </text>
+        <!-- 3-Column Stat Bar (Fixed Spacing) -->
+        <rect x="16" y="266" width="${cardW - 32}" height="42" rx="10" fill="#05080F" fill-opacity="0.90" stroke="${t.border2}" stroke-opacity="0.45"/>
+        <text x="52" y="281" text-anchor="middle" font-family="${FONT}" font-size="9.5" font-weight="800" fill="#94A3B8">BAT</text>
+        <text x="52" y="300" text-anchor="middle" font-family="${FONT}" font-size="15" font-weight="900" fill="#FFFFFF">${c.bat}</text>
+        <line x1="88" y1="274" x2="88" y2="300" stroke="#1E293B" stroke-width="1.2"/>
+        <text x="122" y="281" text-anchor="middle" font-family="${FONT}" font-size="9.5" font-weight="800" fill="#94A3B8">BWL</text>
+        <text x="122" y="300" text-anchor="middle" font-family="${FONT}" font-size="15" font-weight="900" fill="#FFFFFF">${c.bwl}</text>
+        <line x1="156" y1="274" x2="156" y2="300" stroke="#1E293B" stroke-width="1.2"/>
+        <text x="192" y="281" text-anchor="middle" font-family="${FONT}" font-size="9.5" font-weight="800" fill="#94A3B8">CLT</text>
+        <text x="192" y="300" text-anchor="middle" font-family="${FONT}" font-size="15" font-weight="900" fill="${t.accent}">${c.clutch}</text>
       </g>`;
   }
 
   const chemCol = stats.chem >= 90 ? "#34D399" : stats.chem >= 75 ? "#FACC15" : "#38BDF8";
+  const capDisp = shortLastName(stats.captainName).toUpperCase().slice(0, 16);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1300" viewBox="0 0 1120 1300">
   <defs>
-    <radialGradient id="turfBg" cx="50%" cy="48%" r="72%">
-      <stop offset="0%" stop-color="#113A27"/>
-      <stop offset="58%" stop-color="#092116"/>
-      <stop offset="100%" stop-color="#04100B"/>
+    <radialGradient id="turfBg" cx="50%" cy="42%" r="74%">
+      <stop offset="0%" stop-color="#0E2019"/>
+      <stop offset="55%" stop-color="#071112"/>
+      <stop offset="100%" stop-color="#04070C"/>
     </radialGradient>
     <linearGradient id="xiFade" x1="0%" y1="0%" x2="0%" y2="100%">
       <stop offset="0%" stop-color="#05080F" stop-opacity="0"/>
-      <stop offset="48%" stop-color="#05080F" stop-opacity="0.82"/>
-      <stop offset="100%" stop-color="#05080F" stop-opacity="0.97"/>
+      <stop offset="42%" stop-color="#05080F" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#05080F" stop-opacity="0.99"/>
     </linearGradient>
     <linearGradient id="xiHolo" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#FEF08A"/>
@@ -593,41 +601,37 @@ export function renderXiPitch2Svg(clubName, xiRows, photosMap = {}, opts = {}) {
     ${defsExtra}
   </defs>
 
+  <!-- Sleek Obsidian-Emerald Pitch Stage -->
   <rect width="1120" height="1300" fill="url(#turfBg)"/>
-  <g opacity="0.06" fill="#34D399">
-    <rect x="0" y="140" width="1120" height="90"/>
-    <rect x="0" y="320" width="1120" height="90"/>
-    <rect x="0" y="500" width="1120" height="90"/>
-    <rect x="0" y="680" width="1120" height="90"/>
-    <rect x="0" y="860" width="1120" height="90"/>
-    <rect x="0" y="1040" width="1120" height="90"/>
-  </g>
-  <ellipse cx="560" cy="685" rx="515" ry="525" fill="none" stroke="#34D399" stroke-opacity="0.22" stroke-width="3"/>
-  <ellipse cx="560" cy="685" rx="285" ry="290" fill="none" stroke="#6EE7B7" stroke-opacity="0.16" stroke-dasharray="10,10" stroke-width="2"/>
-  <rect x="518" y="560" width="84" height="250" rx="8" fill="#D6B98C" fill-opacity="0.10" stroke="#FDE68A" stroke-opacity="0.16" stroke-width="1.5"/>
+  <ellipse cx="560" cy="685" rx="515" ry="525" fill="none" stroke="#34D399" stroke-opacity="0.14" stroke-width="2.5"/>
+  <ellipse cx="560" cy="685" rx="285" ry="290" fill="none" stroke="#6EE7B7" stroke-opacity="0.10" stroke-dasharray="10,10" stroke-width="2"/>
 
-  <rect x="34" y="22" width="1052" height="110" rx="22" fill="#060B12" fill-opacity="0.90" stroke="#FACC15" stroke-opacity="0.45" stroke-width="1.8"/>
+  <!-- Top Header Bar -->
+  <rect x="34" y="22" width="1052" height="110" rx="20" fill="#060B12" fill-opacity="0.92" stroke="#FACC15" stroke-opacity="0.40" stroke-width="1.6"/>
   <text x="64" y="56" font-family="${FONT}" font-size="13" font-weight="800" letter-spacing="3" fill="#FACC15">PRIME PITCH 2.0 · PLAYING XI</text>
   <text x="64" y="102" font-family="${FONT}" font-size="38" font-weight="900" fill="#FFFFFF">${esc(String(clubName || "MY CLUB").toUpperCase().slice(0, 20))}</text>
 
-  <rect x="592" y="38" width="132" height="78" rx="16" fill="#0F172A" stroke="#FACC15" stroke-width="1.5"/>
-  <text x="658" y="61" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" letter-spacing="1.5" fill="#94A3B8">TEAM OVR</text>
-  <text x="658" y="101" text-anchor="middle" font-family="${FONT}" font-size="36" font-weight="900" fill="#FDE047">${stats.teamOvr}</text>
+  <!-- Header Metric Pills -->
+  <rect x="576" y="38" width="128" height="78" rx="14" fill="#0B1220" stroke="#FACC15" stroke-width="1.4"/>
+  <text x="640" y="61" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" letter-spacing="1.5" fill="#94A3B8">TEAM OVR</text>
+  <text x="640" y="101" text-anchor="middle" font-family="${FONT}" font-size="36" font-weight="900" fill="#FDE047">${stats.teamOvr}</text>
 
-  <rect x="740" y="38" width="144" height="78" rx="16" fill="#0F172A" stroke="${chemCol}" stroke-width="1.5"/>
-  <text x="812" y="61" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" letter-spacing="1.5" fill="#94A3B8">CHEMISTRY</text>
-  <text x="812" y="96" text-anchor="middle" font-family="${FONT}" font-size="28" font-weight="900" fill="${chemCol}">${stats.chem}<tspan font-size="14" fill="#94A3B8">/100</tspan></text>
-  <text x="812" y="111" text-anchor="middle" font-family="${FONT}" font-size="9.5" font-weight="800" letter-spacing="1" fill="${chemCol}">${stats.chemLabel}</text>
+  <rect x="720" y="38" width="142" height="78" rx="14" fill="#0B1220" stroke="${chemCol}" stroke-width="1.4"/>
+  <text x="791" y="61" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" letter-spacing="1.5" fill="#94A3B8">CHEMISTRY</text>
+  <text x="791" y="96" text-anchor="middle" font-family="${FONT}" font-size="28" font-weight="900" fill="${chemCol}">${stats.chem}<tspan font-size="14" fill="#94A3B8">/100</tspan></text>
+  <text x="791" y="111" text-anchor="middle" font-family="${FONT}" font-size="9.5" font-weight="800" letter-spacing="1" fill="${chemCol}">${stats.chemLabel}</text>
 
-  <rect x="900" y="38" width="164" height="78" rx="16" fill="#1C1917" stroke="#FDE047" stroke-opacity="0.7" stroke-width="1.5"/>
-  <text x="982" y="61" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" letter-spacing="1.5" fill="#FDE047">CAPTAIN (+2 CLT)</text>
-  <text x="982" y="96" text-anchor="middle" font-family="${FONT}" font-size="18" font-weight="900" fill="#FFFFFF">${esc(shortLastName(stats.captainName).toUpperCase().slice(0, 12))}</text>
+  <rect x="878" y="38" width="186" height="78" rx="14" fill="#14120D" stroke="#FDE047" stroke-opacity="0.65" stroke-width="1.4"/>
+  <text x="971" y="61" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" letter-spacing="1.5" fill="#FDE047">CAPTAIN (+2 CLT)</text>
+  <text x="971" y="96" text-anchor="middle" font-family="${FONT}" font-size="${capDisp.length > 13 ? 15 : 17.5}" font-weight="900" fill="#FFFFFF">${esc(capDisp)}</text>
 
+  <!-- 11 Chamfered Cards -->
   ${cardsSvg}
 
-  <rect x="34" y="1220" width="1052" height="56" rx="16" fill="#060B12" fill-opacity="0.88" stroke="#334155" stroke-width="1.2"/>
+  <!-- Bottom Tactical Summary Strip -->
+  <rect x="34" y="1220" width="1052" height="56" rx="14" fill="#060B12" fill-opacity="0.90" stroke="#334155" stroke-width="1.2"/>
   <text x="64" y="1254" font-family="${FONT}" font-size="15" font-weight="800" fill="#CBD5E1">
-    <tspan fill="#FACC15">SQUAD AVG:</tspan> BAT ${stats.batAvg} · BWL ${stats.bwlAvg} · CLT ${stats.cltAvg}
+    <tspan fill="#FACC15">SQUAD AVG:</tspan> BAT ${stats.batAvg}  ·  BWL ${stats.bwlAvg}  ·  CLT ${stats.cltAvg}
   </text>
   <text x="1056" y="1254" text-anchor="end" font-family="${FONT}" font-size="14" font-weight="800" fill="#94A3B8">
     WK: <tspan fill="${stats.hasWk ? "#34D399" : "#F87171"}">${stats.hasWk ? "OK" : "NONE"}</tspan>  ·  BOWLERS: <tspan fill="#FFFFFF">${stats.bwlCount}</tspan>  ·  NATION LINKS: <tspan fill="#38BDF8">+${Math.min(10, stats.nationLinks * 2)}</tspan>  ·  PLAYSTYLES: <tspan fill="#C084FC">${totalPlayStyles}</tspan>
