@@ -316,21 +316,6 @@ async function handleMessage(env, origin, msg) {
       });
     }
   }
-    const pick = repPhotos[Math.min(1, repPhotos.length - 1)];
-    const fInfo = await tg(env, "getFile", { file_id: pick.file_id });
-    const fPath = fInfo?.result?.file_path;
-    if (!fPath) return tg(env, "sendMessage", { chat_id: chatId, text: "❌ Could not fetch Telegram photo." });
-    const imgRes = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${fPath}`);
-    const bytes = new Uint8Array(await imgRes.arrayBuffer());
-    let bin = "";
-    for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
-    const dataUri = `data:image/jpeg;base64,${btoa(bin)}`;
-    await saveCustomPhoto(env, pName, dataUri);
-    return tg(env, "sendMessage", {
-      chat_id: chatId, reply_to_message_id: msg.message_id, parse_mode: "HTML",
-      text: `✅ Saved custom photo for <b>${esc(pName)}</b>! Run /xi to see it live.`
-    });
-  }
   if (cmd === "/delpic" && userId === ADMIN_ID) {
     const pName = text.replace(/^\/delpic(@\S+)?\s*/i, "").trim();
     if (pName) await deleteCustomPhoto(env, pName);
