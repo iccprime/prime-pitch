@@ -20,7 +20,7 @@ const BOT_CMDS = new Set([
   "/clubstats", "/clubhelp", "/play", "/resume", "/forfeit",
   "/clubshop", "/clubmarket", "/clubtrade", "/clubtarget", "/clubquests",
   "/clubtour", "/clubevo", "/clubforge",
-  "/pdraft", "/pdraftlive", "/endimport { CLUB_QUEST_SQLS, showClubQuests, handleClubQuestCallback, renderClubQuestsSvg } from "./club_quests.js";pdraft"
+  "/pdraft", "/pdraftlive", "/endpdraft"
 ]);
 
 
