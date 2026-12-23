@@ -11,6 +11,7 @@ import { CLUB_TARGET_SQLS, showClubTarget, handleClubTargetCallback, renderClubT
 import { CLUB_QUEST_SQLS, showClubQuests, handleClubQuestCallback, renderClubQuestsSvg } from "./club_quests.js";
 import { CLUB_TOUR_SQLS, showClubTour, handleClubTourCallback, renderClubTourSvg } from "./club_tour.js";
 import { CLUB_EVO_SQLS, showClubEvo, handleClubEvoCallback, renderClubEvoSvg } from "./club_evo.js";
+import { CLUB_POOL, unpackCard } from "./club_pool.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 const MAINTENANCE = false;
@@ -334,6 +335,26 @@ async function handleMessage(env, origin, msg) {
       text: `🗑️ Removed custom photo for ${pName || "player"}.`
     });
   }
+    if (cmd === "/givecard" && String(userId) === String(ADMIN_ID)) {
+    const args = text.replace(/^\/givecard(@\S+)?\s*/i, "").trim().split(/\s+/);
+    const targetUid = args.shift();
+    const qName = args.join(" ").trim().toLowerCase();
+    if (!targetUid || !qName) {
+      return tg(env, "sendMessage", { chat_id: chatId, text: "Usage: /givecard <userId> <player name>" });
+    }
+    const all = CLUB_POOL.map((r) => unpackCard(r, 0));
+    const card = all.find((c) => c.name.toLowerCase() === qName) || all.find((c) => c.name.toLowerCase().includes(qName));
+    if (!card) {
+      return tg(env, "sendMessage", { chat_id: chatId, text: `❌ Player "${qName}" not found in CLUB_POOL.` });
+    }
+    await env.DB.prepare(
+      "INSERT INTO club_cards (user_id, card_id, xi_slot, upgrade, untradeable) VALUES (?, ?, 0, 0, 0)"
+    ).bind(String(targetUid), card.id).run();
+    return tg(env, "sendMessage", {
+      chat_id: chatId, reply_to_message_id: msg.message_id, parse_mode: "HTML",
+      text: `✅ Granted <b>${esc(card.name)}</b> (${card.ovr} OVR · ${card.role}) to user <code>${esc(targetUid)}</code>!`
+    });
+    }
     if (cmd === "/pdraft") return startPrimeDraft(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/pdraftlive") return showPrimeDraftStatus(env, origin, chatId);
     if (cmd === "/clubquests") return showClubQuests(env, origin, chatId, userId, name, msg.message_id);
