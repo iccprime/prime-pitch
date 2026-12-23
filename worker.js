@@ -1,6 +1,6 @@
 import { PLAYERS, esc, randId, norm, tg, cardPngUrl, sendCardPhoto, recordWin, MODE_STATS_SQL } from "./data.js";
 import { renderJourneySvg } from "./cards.js";
-import { renderProfileCardSvg, renderRankingsCardSvg, buildRankingsCaption, rankingsKeyboard } from "./stats_ui.js";
+import { renderProfileCardSvg, renderRankingsCardSvg, buildRankingsCaption, rankingsKeyboard, bindPhotoEnv, saveCustomPhoto, deleteCustomPhoto } from "./stats_ui.js";
 import { startHilo, handleHiloCallback, endHilo, renderHiloSvg, HILO_TABLE_SQL } from "./hilo.js";
 import { startClash, nextClashBall, handleClashCallback, endClash, renderClashSvg, CLASH_TABLE_SQL, CLASH_HIST_SQL } from "./clash.js";
 import { CLUB_SQLS, CLUB_MIGRATIONS, showClubHub, claimDaily, runScout, showXiCard, showBench, autoSetXi, renameClub, clubHelpText, handleClubCallback, renderClubCardSvg, renderClubXiSvg, renderClubHubSvg, showClubCareer, renderClubStatsSvg } from "./club.js";
@@ -282,6 +282,38 @@ async function handleMessage(env, origin, msg) {
   if (cmd === "/clubtrade") return startClubTrade(env, chatId, userId, name, msg);
     if (cmd === "/clubtarget") return showClubTarget(env, origin, chatId, userId, name, text.replace(/^\/clubtarget(?:@\S+)?\s*/i, ""), msg.message_id);
     if (cmd === "/clubevo") return showClubEvo(env, origin, chatId, userId, name, msg.message_id);
+    if (cmd === "/setpic" && userId === ADMIN_ID) {
+    const pName = text.replace(/^\/setpic(@\S+)?\s*/i, "").trim();
+    const repPhotos = msg.reply_to_message?.photo;
+    if (!pName || !repPhotos?.length) {
+      return tg(env, "sendMessage", {
+        chat_id: chatId, reply_to_message_id: msg.message_id,
+        text: "📸 Reply to a player's photo with:\n/setpic Malcolm Marshall"
+      });
+    }
+    const pick = repPhotos[Math.min(1, repPhotos.length - 1)];
+    const fInfo = await tg(env, "getFile", { file_id: pick.file_id });
+    const fPath = fInfo?.result?.file_path;
+    if (!fPath) return tg(env, "sendMessage", { chat_id: chatId, text: "❌ Could not fetch Telegram photo." });
+    const imgRes = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${fPath}`);
+    const bytes = new Uint8Array(await imgRes.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    const dataUri = `data:image/jpeg;base64,${btoa(bin)}`;
+    await saveCustomPhoto(env, pName, dataUri);
+    return tg(env, "sendMessage", {
+      chat_id: chatId, reply_to_message_id: msg.message_id, parse_mode: "HTML",
+      text: `✅ Saved custom photo for <b>${esc(pName)}</b>! Run /xi to see it live.`
+    });
+  }
+  if (cmd === "/delpic" && userId === ADMIN_ID) {
+    const pName = text.replace(/^\/delpic(@\S+)?\s*/i, "").trim();
+    if (pName) await deleteCustomPhoto(env, pName);
+    return tg(env, "sendMessage", {
+      chat_id: chatId, reply_to_message_id: msg.message_id,
+      text: `🗑️ Removed custom photo for ${pName || "player"}.`
+    });
+  }
     if (cmd === "/pdraft") return startPrimeDraft(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/pdraftlive") return showPrimeDraftStatus(env, origin, chatId);
     if (cmd === "/clubquests") return showClubQuests(env, origin, chatId, userId, name, msg.message_id);
@@ -423,6 +455,7 @@ async function handleCallback(env, origin, cb) {
 export default {
   async fetch(request, env) {
     try {
+            bindPhotoEnv(env);
       const url = new URL(request.url);
       if (url.pathname === "/setup") return await handleSetup(env, url.origin);
       if (url.pathname === "/img/journey") {
