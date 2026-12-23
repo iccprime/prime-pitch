@@ -100,13 +100,14 @@ export async function recordWin(env, chatId, userId, name, pts, ms, streak, mode
         best_streak = CASE WHEN excluded.best_streak > best_streak THEN excluded.best_streak ELSE best_streak END,
         updated_at = excluded.updated_at
     `).bind(userId, name, pts, ms, ms, streak, now)
+      ]);
       if (pts > 0) {
     try {
       const dKey = `D:${new Date().toISOString().slice(0, 10)}`;
       await env.DB.prepare("INSERT INTO club_quests_prog (period_key, user_id, qid, prog, claimed) VALUES (?, ?, 'd_act', 2, 0) ON CONFLICT(period_key, user_id, qid) DO UPDATE SET prog = prog + 2").bind(dKey, String(userId)).run();
     } catch {}
   }
-  ]);
+  
     await env.DB.prepare(`
     INSERT INTO mode_stats (chat_id, user_id, mode, name, points, wins)
     VALUES (?, ?, ?, ?, ?, 1)
