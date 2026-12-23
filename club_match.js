@@ -2,6 +2,7 @@ import { esc, randId, tg, cardPngUrl, sendCardPhoto } from "./data.js";
 import { getCardById } from "./club_pool.js";
 import { ensureClubUser } from "./club.js";
 import { recordTargetWin } from "./club_target.js";
+import { trackMatchQuests } from "./club_quests.js";
 
 export const CLUB_MATCH_SQLS = [
   `CREATE TABLE IF NOT EXISTS club_matches (
@@ -769,6 +770,10 @@ async function finalizeMatch(env, origin, chatId, s, winnerTeam, loserTeam, marg
   try {
     await env.DB.prepare("UPDATE club_matches SET state_json = ?, updated_at = ? WHERE chat_id = ?")
       .bind(JSON.stringify(s), Date.now(), chatId).run();
+  } catch {}
+    try {
+    const qLine = await trackMatchQuests(env, winnerTeam, loserTeam);
+    if (qLine) finalText += `\n${qLine}`;
   } catch {}
 
   const topBat = (t) => [...t.xi].sort((a, b) => b.runs - a.runs).slice(0, 2).filter((p) => p.balls > 0)
