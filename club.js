@@ -2,6 +2,7 @@ import { esc, tg, cardPngUrl, sendCardPhoto } from "./data.js";
 import { fetchPlayerPhoto } from "./hilo.js";
 import { CLUB_POOL, RARITY_META, getCardById, pickRandomCard, unpackCard } from "./club_pool.js";
 import { trackScoutOrArenaQuest } from "./club_quests.js";
+import { renderCard2Svg, renderXiPitch2Svg, formatPlayStylesHtml } from "./club_styles.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SCOUT_MS = 60 * 60 * 1000;
@@ -29,7 +30,8 @@ export const CLUB_MIGRATIONS = [
   "ALTER TABLE club_cards ADD COLUMN outs INTEGER DEFAULT 0",
   "ALTER TABLE club_cards ADD COLUMN high_score INTEGER DEFAULT 0",
   "ALTER TABLE club_cards ADD COLUMN balls_bowled INTEGER DEFAULT 0",
-  "ALTER TABLE club_cards ADD COLUMN runs_conceded INTEGER DEFAULT 0"
+  "ALTER TABLE club_cards ADD COLUMN runs_conceded INTEGER DEFAULT 0",
+    "ALTER TABLE club_users ADD COLUMN captain_uid INTEGER DEFAULT 0"
 ];
 function fmtTime(ms) {
   const s = Math.max(1, Math.ceil(ms / 1000));
@@ -186,6 +188,7 @@ export async function runScout(env, origin, chatId, userId, firstName, replyToId
     `<b>${esc(card.name)}</b>  (${card.nat} · ${card.role})\n` +
     `<blockquote>⭐ OVR: <b>${card.ovr}</b>  ·  <b>${rm.name}</b>\n` +
     `🏏 BAT ${card.bat}  |  ⚾ BWL ${card.bwl}  |  🔥 CLUTCH ${card.clutch}</blockquote>\n\n` +
+        (formatPlayStylesHtml(card) ? `✨ ${formatPlayStylesHtml(card)}\n` : "") +
     `<i>Sign to your club or release for instant Pitch Coins:</i>`;
 
   const kb = {
@@ -212,6 +215,7 @@ export async function showXiCard(env, origin, chatId, userId, firstName, replyTo
       ],
       [
         { text: "⚡ Auto-Best XI", callback_data: `cb:auto:${userId}` }
+                { text: "👑 Set Captain", callback_data: `cb:cap:${userId}` }
       ]
     ]
   };
@@ -434,9 +438,17 @@ export async function handleClubCallback(env, origin, cb) {
     });
   }
 
-  if (action === "swp") {
+    if (action === "swp") {
     const benchUid = parseInt(parts[3], 10);
     const slot = parseInt(parts[4], 10);
+    const cards = await getUserCards(env, uid);
+    const incoming = cards.find((c) => c.uid === benchUid && c.xi_slot === 0);
+    if (!incoming) return toast("Player no longer on bench!", true);
+    const inName = incoming.card.name.trim().toLowerCase();
+    const conflict = cards.find((c) => c.xi_slot > 0 && c.xi_slot !== slot && c.card.name.trim().toLowerCase() === inName);
+    if (conflict) {
+      return toast(`⚠️ ${incoming.card.name} is already in your XI (#${conflict.xi_slot})! Only 1 edition per player allowed.`, true);
+    }
     await env.DB.batch([
       env.DB.prepare("UPDATE club_cards SET xi_slot = 0 WHERE user_id = ? AND xi_slot = ?").bind(uid, slot),
       env.DB.prepare("UPDATE club_cards SET xi_slot = ? WHERE user_id = ? AND uid = ?").bind(slot, uid, benchUid)
@@ -445,7 +457,38 @@ export async function handleClubCallback(env, origin, cb) {
     return tg(env, "editMessageText", {
       chat_id: chatId, message_id: msgId, parse_mode: "HTML",
       text: `✅ <b>Playing XI Updated!</b> (Slot #${slot})`,
-      reply_markup: { inline_keyboard: [[{ text: "🖼️ View Updated XI", callback_data: `cb:xi:${uid}` }, { text: "📋 Back to Bench", callback_data: `cb:bench:${uid}:0` }]] }
+      reply_markup: { inline_keyboard: [[{ text: "🏟️ View Updated XI", callback_data: `cb:xi:${uid}` }, { text: "🪑 Back to Bench", callback_data: `cb:bench:${uid}:0` }]] }
+    });
+  }
+
+  if (action === "cap") {
+    await toast("Pick your Captain...");
+    const cards = await getUserCards(env, uid);
+    const xi = cards.filter((c) => c.xi_slot > 0).sort((a, b) => a.xi_slot - b.xi_slot);
+    const rows = [];
+    for (let i = 0; i < xi.length; i += 2) {
+      const r = [{ text: `#${xi[i].xi_slot} ${xi[i].card.name}`, callback_data: `cb:capset:${uid}:${xi[i].uid}` }];
+      if (xi[i + 1]) r.push({ text: `#${xi[i + 1].xi_slot} ${xi[i + 1].card.name}`, callback_data: `cb:capset:${uid}:${xi[i + 1].uid}` });
+      rows.push(r);
+    }
+    return tg(env, "sendMessage", {
+      chat_id: chatId, parse_mode: "HTML",
+      text: "👑 <b>SELECT CLUB CAPTAIN</b>\n\n<i>Your Captain gets a gold (C) badge and grants +2 Clutch aura &amp; Chemistry to your Playing XI:</i>",
+      reply_markup: { inline_keyboard: rows }
+    });
+  }
+
+  if (action === "capset") {
+    const capUid = parseInt(parts[3], 10);
+    const cards = await getUserCards(env, uid);
+    const pick = cards.find((c) => c.uid === capUid && c.xi_slot > 0);
+    if (!pick) return toast("Captain must be in your Playing XI!", true);
+    await env.DB.prepare("UPDATE club_users SET captain_uid = ? WHERE user_id = ?").bind(capUid, uid).run();
+    await toast(`👑 ${pick.card.name} named Captain!`);
+    return tg(env, "editMessageText", {
+      chat_id: chatId, message_id: msgId, parse_mode: "HTML",
+      text: `👑 <b>CAPTAIN APPOINTED!</b>\n\n<b>${esc(pick.card.name)}</b> (${pick.card.ovr} OVR) now leads your Playing XI (+2 Clutch aura).`,
+      reply_markup: { inline_keyboard: [[{ text: "🏟️ View Updated XI", callback_data: `cb:xi:${uid}` }]] }
     });
   }
 
@@ -621,127 +664,20 @@ function luxuryFallbackSvg(card, kit, rm, cx, cy, scale = 1) {
 
 export async function renderClubCardSvg(cid) {
   const card = getCardById(cid) || unpackCard(CLUB_POOL[0]);
-  const rm = RARITY_META[card.rarity];
-  const kit = getKitTheme(card);
   const img = await fetchPlayerPhoto(card.name);
-  const w = 600, h = 800;
-
-  const visual = img
-    ? `<image href="${img}" x="20" y="20" width="560" height="560" preserveAspectRatio="xMidYMin slice"/>`
-    : luxuryFallbackSvg(card, kit, rm, 300, 320, 1.45);
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#141722"/><stop offset="100%" stop-color="#07080C"/></linearGradient>
-    <radialGradient id="gl" cx="50%" cy="28%" r="65%"><stop offset="0%" stop-color="${kit.main}" stop-opacity="0.28"/><stop offset="100%" stop-color="#07080C" stop-opacity="0"/></radialGradient>
-    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#08090D" stop-opacity="0"/>
-      <stop offset="48%" stop-color="#08090D" stop-opacity="0.92"/>
-      <stop offset="100%" stop-color="#08090D" stop-opacity="1"/>
-    </linearGradient>
-    <linearGradient id="topfade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#08090D" stop-opacity="0.72"/>
-      <stop offset="100%" stop-color="#08090D" stop-opacity="0"/>
-    </linearGradient>
-    <clipPath id="cardClip"><rect x="20" y="20" width="560" height="760" rx="18"/></clipPath>
-  </defs>
-
-  <rect width="${w}" height="${h}" fill="url(#bg)"/>
-  <g clip-path="url(#cardClip)">
-    <rect width="${w}" height="${h}" fill="url(#gl)"/>
-    ${visual}
-    <rect x="20" y="20" width="560" height="150" fill="url(#topfade)"/>
-    <rect x="20" y="420" width="560" height="360" fill="url(#fade)"/>
-  </g>
-
-  <rect x="20" y="20" width="560" height="760" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.4" stroke-width="1.5"/>
-
-  <text x="52" y="95" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="68" font-weight="900">${card.ovr}</text>
-  <text x="54" y="128" fill="#E2E8F0" font-family="Arial,Helvetica,sans-serif" font-size="20" font-weight="800" letter-spacing="2">${card.role}  ·  ${card.nat}</text>
-  <text x="548" y="72" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" letter-spacing="3" text-anchor="end">${rm.name}</text>
-  <text x="548" y="98" fill="#CBD5E1" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="700" letter-spacing="2" text-anchor="end">${esc(card.edition)}</text>
-
-  <text x="300" y="566" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="900" text-anchor="middle">${esc(card.name.toUpperCase())}</text>
-  <line x1="60" y1="594" x2="540" y2="594" stroke="#D4AF37" stroke-opacity="0.35" stroke-width="1"/>
-
-  <text x="125" y="646" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">BAT</text>
-  <text x="125" y="698" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.bat}</text>
-
-  <text x="300" y="646" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">BWL</text>
-  <text x="300" y="698" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.bwl}</text>
-
-  <text x="475" y="646" fill="#8E92A4" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="800" letter-spacing="2" text-anchor="middle">CLUTCH</text>
-  <text x="475" y="698" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="44" font-weight="900" text-anchor="middle">${card.clutch}</text>
-</svg>`;
+  return renderCard2Svg(card, img);
 }
 
 export async function renderClubXiSvg(env, userId) {
-  const u = await env.DB.prepare("SELECT club_name FROM club_users WHERE user_id = ?").bind(userId).first();
+  const u = await env.DB.prepare("SELECT club_name, captain_uid FROM club_users WHERE user_id = ?").bind(userId).first();
   const cards = await getUserCards(env, userId);
   const xi = cards.filter((c) => c.xi_slot > 0).sort((a, b) => a.xi_slot - b.xi_slot);
-  const avg = xi.length ? Math.round(xi.reduce((s, c) => s + c.card.ovr, 0) / xi.length) : 0;
   const photos = await Promise.all(xi.map((x) => fetchPlayerPhoto(x.card.name)));
-  const w = 1000, h = 1000;
-
-  const cw = 214, ch = 250, gap = 20;
-  const cardsSvg = xi.map((x, i) => {
-    const row = i < 4 ? 0 : i < 8 ? 1 : 2;
-    const col = row === 0 ? i : row === 1 ? i - 4 : i - 8;
-    const rowCols = row === 2 ? 3 : 4;
-    const rowW = rowCols * cw + (rowCols - 1) * gap;
-    const bx = Math.round((w - rowW) / 2) + col * (cw + gap);
-    const by = 152 + row * (ch + 20);
-    const rm = RARITY_META[x.card.rarity];
-    const kit = getKitTheme(x.card);
-    const pid = `x${i}`;
-    const img = photos[i];
-
-    const visual = img
-      ? `<image href="${img}" x="${bx}" y="${by}" width="${cw}" height="${ch - 45}" preserveAspectRatio="xMidYMin slice"/>`
-      : luxuryFallbackSvg(x.card, kit, rm, bx + cw / 2, by + 106, 0.56);
-
-    return `
-      <defs>
-        <clipPath id="cl_${pid}"><rect x="${bx}" y="${by}" width="${cw}" height="${ch}" rx="14"/></clipPath>
-        <linearGradient id="fd_${pid}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#0B0D14" stop-opacity="0"/>
-          <stop offset="48%" stop-color="#0B0D14" stop-opacity="0.92"/>
-          <stop offset="100%" stop-color="#0B0D14" stop-opacity="1"/>
-        </linearGradient>
-        <linearGradient id="tf_${pid}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#0B0D14" stop-opacity="0.7"/>
-          <stop offset="100%" stop-color="#0B0D14" stop-opacity="0"/>
-        </linearGradient>
-      </defs>
-      <g clip-path="url(#cl_${pid})">
-        <rect x="${bx}" y="${by}" width="${cw}" height="${ch}" fill="#12141E"/>
-        ${visual}
-        <rect x="${bx}" y="${by}" width="${cw}" height="62" fill="url(#tf_${pid})"/>
-        <rect x="${bx}" y="${by + 130}" width="${cw}" height="122" fill="url(#fd_${pid})"/>
-      </g>
-      <rect x="${bx}" y="${by}" width="${cw}" height="${ch}" rx="14" fill="none" stroke="${rm.color}" stroke-opacity="0.5" stroke-width="1.5"/>
-      <text x="${bx + 14}" y="${by + 34}" fill="${rm.color}" font-family="Arial,Helvetica,sans-serif" font-size="26" font-weight="900">${x.card.ovr}</text>
-      <text x="${bx + 15}" y="${by + 51}" fill="#E2E8F0" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="800">${x.card.role}</text>
-      <text x="${bx + cw - 14}" y="${by + 28}" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="800" text-anchor="end">#${x.xi_slot}</text>
-      <text x="${bx + cw / 2}" y="${by + 208}" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="16" font-weight="900" text-anchor="middle">${esc(x.card.name.slice(0, 17))}</text>
-      <text x="${bx + cw / 2}" y="${by + 231}" fill="#94A3B8" font-family="Arial,Helvetica,sans-serif" font-size="11" font-weight="700" text-anchor="middle">BAT ${x.card.bat} · BWL ${x.card.bwl} · CLT ${x.card.clutch}</text>
-    `;
-  }).join("");
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#12141C"/><stop offset="100%" stop-color="#08090D"/></linearGradient>
-  </defs>
-  <rect width="${w}" height="${h}" fill="url(#bg)"/>
-  <rect x="20" y="20" width="960" height="960" rx="18" fill="none" stroke="#D4AF37" stroke-opacity="0.32" stroke-width="1.5"/>
-  <text x="48" y="68" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="900" letter-spacing="3">CRICKET CLUB  ·  PLAYING XI</text>
-  <text x="48" y="114" fill="#FFFFFF" font-family="Arial,Helvetica,sans-serif" font-size="38" font-weight="900">${esc((u?.club_name || "MY CLUB").toUpperCase())}</text>
-  <text x="952" y="108" fill="#D4AF37" font-family="Arial,Helvetica,sans-serif" font-size="40" font-weight="900" text-anchor="end">OVR ${avg}</text>
-  <line x1="48" y1="134" x2="952" y2="134" stroke="#D4AF37" stroke-opacity="0.25" stroke-width="1"/>
-  ${cardsSvg}
-</svg>`;
+  const photosMap = {};
+  xi.forEach((x, i) => {
+    if (photos[i]) photosMap[x.card.id] = photos[i];
+  });
+  return renderXiPitch2Svg(u?.club_name || "MY CLUB", xi, photosMap, { captainUid: u?.captain_uid || 0 });
 }
 
 async function fetchTgPfpDataUri(env, userId) {
