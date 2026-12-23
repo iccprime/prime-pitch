@@ -1,7 +1,7 @@
 import { PLAYERS, esc, randId, norm, tg, cardPngUrl, sendCardPhoto, recordWin, MODE_STATS_SQL } from "./data.js";
 import { renderJourneySvg } from "./cards.js";
-import { renderProfileCardSvg, renderRankingsCardSvg, buildRankingsCaption, rankingsKeyboard, bindPhotoEnv, saveCustomPhoto, deleteCustomPhoto } from "./stats_ui.js";
-import { startHilo, handleHiloCallback, endHilo, renderHiloSvg, HILO_TABLE_SQL } from "./hilo.js";
+import { renderProfileCardSvg, renderRankingsCardSvg, buildRankingsCaption, rankingsKeyboard } from "./stats_ui.js";
+import { startHilo, handleHiloCallback, endHilo, renderHiloSvg, HILO_TABLE_SQL, bindPhotoEnv, saveCustomPhoto, deleteCustomPhoto } from "./hilo.js";
 import { startClash, nextClashBall, handleClashCallback, endClash, renderClashSvg, CLASH_TABLE_SQL, CLASH_HIST_SQL } from "./clash.js";
 import { CLUB_SQLS, CLUB_MIGRATIONS, showClubHub, claimDaily, runScout, showXiCard, showBench, autoSetXi, renameClub, clubHelpText, handleClubCallback, renderClubCardSvg, renderClubXiSvg, renderClubHubSvg, showClubCareer, renderClubStatsSvg } from "./club.js";
 import { CLUB_MATCH_SQLS, startClubMatch, resumeClubMatch, forfeitClubMatch, handleClubMatchCallback, renderMilestoneSvg, renderMatchHudSvg } from "./club_match.js";
