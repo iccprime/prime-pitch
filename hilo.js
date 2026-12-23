@@ -3,6 +3,35 @@ import { HILO_PLAYERS_2 } from "./hilo2.js";
 
 const REVEAL_MS = 15000;
 
+export const PHOTO_SQLS = [
+  `CREATE TABLE IF NOT EXISTS club_player_photos (
+    name_key TEXT PRIMARY KEY,
+    data_uri TEXT NOT NULL,
+    updated_at INTEGER
+  )`
+];
+
+let _photoEnv = null;
+export function bindPhotoEnv(env) { _photoEnv = env; }
+
+export async function saveCustomPhoto(env, playerName, dataUri) {
+  const key = String(playerName || "").trim().toLowerCase();
+  if (!key || !dataUri) return false;
+  try { await env.DB.prepare(PHOTO_SQLS[0]).run(); } catch {}
+  await env.DB.prepare(
+    "INSERT OR REPLACE INTO club_player_photos (name_key, data_uri, updated_at) VALUES (?, ?, ?)"
+  ).bind(key, dataUri, Date.now()).run();
+  return true;
+}
+
+export async function deleteCustomPhoto(env, playerName) {
+  const key = String(playerName || "").trim().toLowerCase();
+  try {
+    await env.DB.prepare("DELETE FROM club_player_photos WHERE name_key = ?").bind(key).run();
+    return true;
+  } catch { return false; }
+}
+
 export const HILO_TABLE_SQL = `CREATE TABLE IF NOT EXISTS hilo_games (
   chat_id TEXT PRIMARY KEY, round_id TEXT, p1_idx INTEGER, p2_idx INTEGER,
   cat_id TEXT, rarity TEXT, votes_json TEXT DEFAULT '{}', started_at INTEGER
@@ -161,7 +190,15 @@ async function urlToDataUri(imgUrl) {
 
 export async function fetchPlayerPhoto(name) {
   const fullName = WIKI_MAP[name] || name;
-
+  const _k = String(name || "").trim().toLowerCase();
+  if (_photoEnv?.DB && _k) {
+    try {
+      const row = await _photoEnv.DB.prepare(
+        "SELECT data_uri FROM club_player_photos WHERE name_key = ?"
+      ).bind(_k).first();
+      if (row?.data_uri) return row.data_uri;
+    } catch {}
+  }
   // 1. Primary: TheSportsDB (Official Cricket Cutouts & Portraits)
   try {
     const res = await fetch(
