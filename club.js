@@ -214,7 +214,7 @@ export async function showXiCard(env, origin, chatId, userId, firstName, replyTo
         { text: "🔀 Reorder XI", callback_data: `cb:ord:${userId}` }
       ],
       [
-        { text: "⚡ Auto-Best XI", callback_data: `cb:auto:${userId}` }
+        { text: "⚡ Auto-Best XI", callback_data: `cb:auto:${userId}` },
                 { text: "👑 Set Captain", callback_data: `cb:cap:${userId}` }
       ]
     ]
