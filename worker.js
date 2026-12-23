@@ -8,6 +8,7 @@ import { CLUB_MATCH_SQLS, startClubMatch, resumeClubMatch, forfeitClubMatch, han
 import { CLUB_SHOP_SQLS, showClubShop, showClubMarket, startClubTrade, handleClubShopCallback, renderClubShopSvg, sanitizeUserXi, sanitizeAllClubsXi } from "./club_shop.js";
 import { PDRAFT_SQLS, startPrimeDraft, handleDraftDeepLinkJoin, showPrimeDraftStatus, endPrimeDraft, handlePrimeDraftCallback, renderPrimeDraftSvg } from "./prime_draft.js";
 import { CLUB_TARGET_SQLS, showClubTarget, handleClubTargetCallback, renderClubTargetSvg } from "./club_target.js";
+import { CLUB_QUEST_SQLS, showClubQuests, handleClubQuestCallback, renderClubQuestsSvg } from "./club_quests.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 const MAINTENANCE = true;
