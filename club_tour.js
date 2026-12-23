@@ -23,17 +23,21 @@ async function ensureTourSchema(env) {
 }
 
 // =========================================================================
-// LIVE PITCH CONDITIONS (Shared Style with Match Engine 2.0)
+// LIVE PITCH CONDITIONS
 // =========================================================================
 export const TOUR_PITCHES = {
-  seamer:   { key: "seamer",   name: "GREEN SEAMER", emoji: "🌿", color: "#34D399", batMod: -3, paceWkt: 0.045, spinWkt: -0.01, tip: "Pace bowlers get extra seam & bounce" },
-  dust:     { key: "dust",     name: "DUST BOWL",    emoji: "🏜️", color: "#F59E0B", batMod: -2, paceWkt: -0.01, spinWkt: 0.05,  tip: "Spinners grip sharply in middle overs" },
-  flat:     { key: "flat",     name: "FLAT DECK",    emoji: "🛣️", color: "#38BDF8", batMod: 5,  paceWkt: -0.02, spinWkt: -0.02, tip: "True bounce — batting paradise" },
-  balanced: { key: "balanced", name: "BALANCED",     emoji: "⚖️", color: "#A78BFA", batMod: 0,  paceWkt: 0.01,  spinWkt: 0.01,  tip: "Fair contest between bat & ball" }
+  seamer:   { key: "seamer",   name: "GREEN SEAMER", emoji: "🌿", color: "#34D399", batMod: -3, paceWkt: 0.025, spinWkt: -0.005, tip: "Pace bowlers get extra seam & bounce" },
+  dust:     { key: "dust",     name: "DUST BOWL",    emoji: "🏜️", color: "#F59E0B", batMod: -2, paceWkt: -0.005, spinWkt: 0.030, tip: "Spinners grip sharply in middle overs" },
+  flat:     { key: "flat",     name: "FLAT DECK",    emoji: "🛣️", color: "#38BDF8", batMod: 4,  paceWkt: -0.015, spinWkt: -0.015, tip: "True bounce — batting paradise" },
+  balanced: { key: "balanced", name: "BALANCED",     emoji: "⚖️", color: "#A78BFA", batMod: 0,  paceWkt: 0.005, spinWkt: 0.005,  tip: "Fair contest between bat & ball" }
 };
 
 const SPIN_RE = /warne|murali|rashid|narine|kumble|ashwin|kuldeep|chahal|zampa|jadeja|shakib|vettori|swann|bishnoi|hasaranga|tahir|saqlain|mushtaq|harbhajan|bedi|herath|lyon|maharaj|santner|axar|varun|theekshana|noor|shamsi|adil|moeen|afridi|hogg/i;
 const isSpinner = (name) => SPIN_RE.test(String(name || ""));
+const shortNm = (name) => {
+  const p = String(name || "Player").trim().split(/\s+/);
+  return p.length > 1 ? `${p[0][0]}. ${p[p.length - 1]}` : p[0];
+};
 
 // =========================================================================
 // 5 ICONIC WORLD XI TOUR STAGES
@@ -136,7 +140,7 @@ function getStage(id) {
 }
 
 // =========================================================================
-// DB HELPERS & CAPPED PACK GRANT (ZERO 99-OVR REPEATS)
+// DB HELPERS & CAPPED PACK GRANT
 // =========================================================================
 async function getTourProg(env, userId) {
   await ensureTourSchema(env);
@@ -207,24 +211,34 @@ async function grantCappedTourPack(env, userId, minOvr, maxOvr) {
 }
 
 // =========================================================================
-// MATCH ENGINE 2.0 BALL-BY-BALL OVER SIMULATOR (PLAYSTYLES + PITCH + CHEM)
+// REBALANCED MATCH ENGINE 2.0 (REAL CRICKET + 2 BATTERS + COMMENTARY)
 // =========================================================================
-function addPerf(perf, team, name, runs = 0, balls = 0, wkts = 0, conc = 0) {
+function addPerf(perf, team, name, runs = 0, balls = 0, wkts = 0, conc = 0, overs = 0) {
   const key = `${team}:${name}`;
-  if (!perf[key]) perf[key] = { team, name, runs: 0, balls: 0, wkts: 0, conc: 0 };
+  if (!perf[key]) perf[key] = { team, name, runs: 0, balls: 0, wkts: 0, conc: 0, overs: 0 };
   perf[key].runs += runs;
   perf[key].balls += balls;
   perf[key].wkts += wkts;
   perf[key].conc += conc;
+  perf[key].overs += overs;
 }
 
-function pickAiBowler(aiXi, usedOvers, overNum) {
+function getBatLine(perf, team, name) {
+  const p = perf?.[`${team}:${name}`] || { runs: 0, balls: 0 };
+  return `${shortNm(name)} ${p.runs}*(${p.balls})`;
+}
+
+function getBwlLine(perf, team, name) {
+  const p = perf?.[`${team}:${name}`] || { overs: 0, conc: 0, wkts: 0 };
+  return `${shortNm(name)} ${p.overs}-${p.conc}-${p.wkts}`;
+}
+
+function pickAiBowler(aiXi, usedOvers, lastIdx, overNum) {
   const cands = aiXi
     .map((c, idx) => ({ c, idx }))
-    .filter((x) => (x.c.role === "BWL" || x.c.role === "AR") && (usedOvers[x.idx] || 0) < 2)
+    .filter((x) => (x.c.role === "BWL" || x.c.role === "AR") && (usedOvers[x.idx] || 0) < 2 && x.idx !== lastIdx)
     .sort((a, b) => b.c.bwl - a.c.bwl);
   if (!cands.length) return aiXi.length - 1;
-  // Save best bowler for death overs 4 & 5
   if (overNum >= 4) return cands[0].idx;
   return cands[Math.min(cands.length - 1, overNum % Math.min(3, cands.length))].idx;
 }
@@ -235,105 +249,117 @@ function simTacticalOver(st, battingSide, userXi, aiXi, bowlerIdx, tactic) {
   const batXi = isUserBat ? userXi : aiXi;
   const bwlXi = isUserBat ? aiXi : userXi;
   const overNum = st.over + 1;
-  const chemBonus = isUserBat ? Math.round((st.userChem - 70) / 10) : 0;
-  const bwlChemBonus = !isUserBat ? Math.round((st.userChem - 70) / 10) : 0;
 
   const bowler = bwlXi[bowlerIdx] || bwlXi[bwlXi.length - 1];
   const bowlerIsSpin = isSpinner(bowler.name);
   const bwlStyles = getCardPlayStyles(bowler);
 
-  // Tactic modifiers
-  let aggRun = 0, aggWkt = 0;
+  // Track consecutive All-Out spam
   if (isUserBat) {
-    if (tactic === "s") { aggRun = -0.05; aggWkt = -0.045; }      // Steady
-    else if (tactic === "x") { aggRun = 0.085; aggWkt = 0.055; } // All-Out
-    else { aggRun = 0.025; aggWkt = 0.01; }                      // Attack
-  } else {
-    if (tactic === "t") { aggRun = -0.045; aggWkt = -0.01; }     // Tight / Yorker
-    else if (tactic === "f") { aggRun = 0.04; aggWkt = 0.045; }  // Aggressive
-    else { aggRun = -0.015; aggWkt = 0.02; }                     // Variation
+    st.allOutStreak = tactic === "x" ? (st.allOutStreak || 0) + 1 : 0;
   }
+
+  // Balanced Base Probabilities (per ball)
+  let baseWkt = 0.068;
+  let bndMult = 1.0;
+
+  if (isUserBat) {
+    if (tactic === "s") { baseWkt = 0.032; bndMult = 0.68; }       // Steady: safe, ~6-8 RPO
+    else if (tactic === "x") {                                      // All-Out: real high-risk slog!
+      baseWkt = 0.175 + Math.min(0.10, ((st.allOutStreak || 1) - 1) * 0.055);
+      bndMult = 1.38;
+    } else { baseWkt = 0.075; bndMult = 1.02; }                     // Attack: ~9-11 RPO
+  } else {
+    // User bowling tactic vs AI batter
+    if (tactic === "t") { baseWkt = 0.062; bndMult = 0.72; }        // Yorker / Tight
+    else if (tactic === "f") { baseWkt = 0.105; bndMult = 1.15; }   // Aggressive / Bouncer
+    else { baseWkt = 0.082; bndMult = 0.88; }                       // Slower / Variation
+  }
+
+  let curScore = isUserBat ? st.uRuns : st.aRuns;
+  let curWkts  = isUserBat ? st.uWkts : st.aWkts;
+  let strIdx   = isUserBat ? st.uStr : st.aStr;
+  let nonIdx   = isUserBat ? st.uNon : st.aNon;
+  let nextIdx  = isUserBat ? st.uNext : st.aNext;
 
   let runs = 0, wkts = 0;
   const balls = [];
   const psFired = [];
+  const comms = [];
   const pushPs = (txt) => { if (!psFired.includes(txt) && psFired.length < 2) psFired.push(txt); };
 
-  let curScore = isUserBat ? st.uRuns : st.aRuns;
-  let curWkts  = isUserBat ? st.uWkts : st.aWkts;
-  let bIdx     = isUserBat ? st.uBatIdx : st.aBatIdx;
+  const batTeam = isUserBat ? "user" : "ai";
+  const bwlTeam = isUserBat ? "ai" : "user";
 
   for (let b = 0; b < 6; b++) {
     if (curWkts >= 10) break;
     if (st.inn === 2 && curScore > st.target) break;
 
-    const batter = batXi[Math.min(bIdx, batXi.length - 1)];
+    const batter = batXi[Math.min(strIdx, batXi.length - 1)];
     const batStyles = getCardPlayStyles(batter);
 
-    let batPow = (batter.bat || 60) + (isUserBat ? 2 : 0) + chemBonus + pitch.batMod;
-    let bwlPow = (bowler.bwl || 60) + (!isUserBat ? 2 : 0) + bwlChemBonus;
-    let wktChance = 0.085 + aggWkt + (bowlerIsSpin ? pitch.spinWkt : pitch.paceWkt);
-    let bndBoost = aggRun;
+    const chemMod = isUserBat ? (st.userChem - 75) * 0.08 : -(st.userChem - 75) * 0.08;
+    let batPow = (batter.bat || 60) + pitch.batMod + chemMod;
+    let bwlPow = (bowler.bwl || 60);
+    let wktChance = baseWkt + (bowlerIsSpin ? pitch.spinWkt : pitch.paceWkt);
+    let curBndMult = bndMult;
 
-    // Captain Clutch aura (+2 CLT)
-    const batClt = (batter.clutch || 65) + (isUserBat ? 2 : 0);
-
-    // Batter PlayStyle Activations
+    // Batter PlayStyles
     for (const ps of batStyles) {
       if (ps.id === "pp" && overNum <= 2) {
-        bndBoost += 0.032 * ps.tier;
-        if (b === 0) pushPs(`⚡ ${ps.short}${ps.suffix} (${batter.name.split(" ").pop()})`);
+        curBndMult += 0.08 * ps.tier;
+        if (b === 0) pushPs(`⚡ ${ps.short}${ps.suffix} (${shortNm(batter.name)})`);
       } else if (ps.id === "fin" && overNum >= 4) {
-        bndBoost += 0.038 * ps.tier;
-        batPow += 2 * ps.tier;
-        if (b === 0) pushPs(`🧊 ${ps.short}${ps.suffix} (${batter.name.split(" ").pop()})`);
+        curBndMult += 0.10 * ps.tier;
+        if (b === 0) pushPs(`🧊 ${ps.short}${ps.suffix} (${shortNm(batter.name)})`);
       } else if (ps.id === "wall" && curWkts >= 2) {
-        wktChance -= 0.025 * ps.tier;
-        if (b === 0) pushPs(`🧱 ${ps.short}${ps.suffix} (${batter.name.split(" ").pop()})`);
+        wktChance -= 0.018 * ps.tier;
+        if (b === 0) pushPs(`🧱 ${ps.short}${ps.suffix} (${shortNm(batter.name)})`);
       } else if (ps.id === "big" && (st.stage >= 4 || st.inn === 2)) {
-        batPow += 2.5 * ps.tier;
-        if (b === 0) pushPs(`🔥 ${ps.short}${ps.suffix} (${batter.name.split(" ").pop()})`);
+        batPow += 2 * ps.tier;
+        if (b === 0) pushPs(`🔥 ${ps.short}${ps.suffix} (${shortNm(batter.name)})`);
       }
     }
 
-    // Bowler PlayStyle Activations
+    // Bowler PlayStyles (Actually chokes boundaries!)
     for (const ps of bwlStyles) {
       if (ps.id === "york" && overNum >= 4) {
-        bndBoost -= 0.03 * ps.tier;
+        curBndMult *= (1 - 0.14 * ps.tier);
         wktChance += 0.022 * ps.tier;
-        if (b === 0) pushPs(`🎯 ${ps.short}${ps.suffix} (${bowler.name.split(" ").pop()})`);
+        if (b === 0) pushPs(`🎯 ${ps.short}${ps.suffix} (${shortNm(bowler.name)})`);
       } else if (ps.id === "spin" && overNum >= 2 && overNum <= 4) {
-        bndBoost -= 0.022 * ps.tier;
+        curBndMult *= (1 - 0.11 * ps.tier);
         wktChance += 0.018 * ps.tier;
-        if (b === 0) pushPs(`🌪️ ${ps.short}${ps.suffix} (${bowler.name.split(" ").pop()})`);
+        if (b === 0) pushPs(`🌪️ ${ps.short}${ps.suffix} (${shortNm(bowler.name)})`);
       } else if (ps.id === "big" && (st.stage >= 4 || st.inn === 2)) {
-        bwlPow += 2.5 * ps.tier;
-        if (b === 0) pushPs(`🔥 ${ps.short}${ps.suffix} (${bowler.name.split(" ").pop()})`);
+        bwlPow += 2 * ps.tier;
+        if (b === 0) pushPs(`🔥 ${ps.short}${ps.suffix} (${shortNm(bowler.name)})`);
       }
     }
 
-    const diff = (batPow + (batClt - 70) * 0.25) - bwlPow;
-    wktChance = Math.max(0.025, Math.min(0.28, wktChance - diff * 0.0022));
-    const pSix  = Math.max(0.02, Math.min(0.32, 0.11 + diff * 0.0032 + bndBoost * 0.7));
-    const pFour = Math.max(0.05, Math.min(0.35, 0.17 + diff * 0.0030 + bndBoost * 0.6));
-    const pTwo  = 0.14;
-    const pOne  = 0.29;
+    // Clamp rating diff so matches stay tight & realistic
+    const diff = Math.max(-18, Math.min(18, batPow - bwlPow));
+    wktChance = Math.max(0.022, Math.min(0.32, wktChance - diff * 0.0014));
+    const pSix  = Math.max(0.015, Math.min(0.20, (0.068 + diff * 0.0018) * curBndMult));
+    const pFour = Math.max(0.04,  Math.min(0.24, (0.125 + diff * 0.0022) * curBndMult));
+    const pTwo  = 0.12;
+    const pOne  = 0.34;
 
     const r = Math.random();
-    const batTeam = isUserBat ? "user" : "ai";
-    const bwlTeam = isUserBat ? "ai" : "user";
-
     if (r < wktChance) {
       balls.push("W");
-      wkts++;
-      curWkts++;
+      wkts++; curWkts++;
       addPerf(st.perf, batTeam, batter.name, 0, 1, 0, 0);
       addPerf(st.perf, bwlTeam, bowler.name, 0, 0, 1, 0);
-      bIdx = Math.min(batXi.length - 1, bIdx + 1);
+      const outRuns = st.perf[`${batTeam}:${batter.name}`]?.runs || 0;
+      if (comms.length < 2) comms.push(`🔴 OUT! ${shortNm(batter.name)} (${outRuns}) b ${shortNm(bowler.name)}`);
+      strIdx = nextIdx;
+      nextIdx = Math.min(batXi.length - 1, nextIdx + 1);
     } else if (r < wktChance + pSix) {
       balls.push("6"); runs += 6; curScore += 6;
       addPerf(st.perf, batTeam, batter.name, 6, 1, 0, 0);
       addPerf(st.perf, bwlTeam, bowler.name, 0, 0, 0, 6);
+      if (comms.length < 2) comms.push(`💥 SIX! ${shortNm(batter.name)} launches ${shortNm(bowler.name)}!`);
     } else if (r < wktChance + pSix + pFour) {
       balls.push("4"); runs += 4; curScore += 4;
       addPerf(st.perf, batTeam, batter.name, 4, 1, 0, 0);
@@ -346,6 +372,7 @@ function simTacticalOver(st, battingSide, userXi, aiXi, bowlerIdx, tactic) {
       balls.push("1"); runs += 1; curScore += 1;
       addPerf(st.perf, batTeam, batter.name, 1, 1, 0, 0);
       addPerf(st.perf, bwlTeam, bowler.name, 0, 0, 0, 1);
+      [strIdx, nonIdx] = [nonIdx, strIdx]; // Rotate strike
     } else {
       balls.push("0");
       addPerf(st.perf, batTeam, batter.name, 0, 1, 0, 0);
@@ -353,21 +380,28 @@ function simTacticalOver(st, battingSide, userXi, aiXi, bowlerIdx, tactic) {
     }
   }
 
+  // End of over strike swap & bowler over count
+  [strIdx, nonIdx] = [nonIdx, strIdx];
+  addPerf(st.perf, bwlTeam, bowler.name, 0, 0, 0, 0, 1);
+
   if (isUserBat) {
-    st.uRuns = curScore; st.uWkts = curWkts; st.uBatIdx = bIdx;
+    st.uRuns = curScore; st.uWkts = curWkts; st.uStr = strIdx; st.uNon = nonIdx; st.uNext = nextIdx;
     st.aiBwlOvers[bowlerIdx] = (st.aiBwlOvers[bowlerIdx] || 0) + 1;
+    st.lastAiBwl = bowlerIdx;
   } else {
-    st.aRuns = curScore; st.aWkts = curWkts; st.aBatIdx = bIdx;
+    st.aRuns = curScore; st.aWkts = curWkts; st.aStr = strIdx; st.aNon = nonIdx; st.aNext = nextIdx;
     st.uBwlOvers[bowlerIdx] = (st.uBwlOvers[bowlerIdx] || 0) + 1;
+    st.lastUBwl = bowlerIdx;
   }
 
   st.over += 1;
+  st.pickBwl = null;
   st.lastBalls = balls;
   st.lastBowler = bowler.name;
-  st.lastBatter = batXi[Math.min(bIdx, batXi.length - 1)].name;
   st.lastRuns = runs;
   st.lastWkts = wkts;
   st.psCalls = psFired;
+  st.comms = comms.length ? comms : [`🏏 ${shortNm(bowler.name)} concedes ${runs} runs in Over ${st.over}.`];
 
   // Check innings / match end
   const innDone = st.over >= 5 || curWkts >= 10 || (st.inn === 2 && curScore > st.target);
@@ -376,6 +410,7 @@ function simTacticalOver(st, battingSide, userXi, aiXi, bowlerIdx, tactic) {
       st.target = curScore;
       st.inn = 2;
       st.over = 0;
+      st.allOutStreak = 0;
       st.phase = isUserBat ? "bowl" : "bat";
     } else {
       st.phase = "done";
@@ -383,7 +418,6 @@ function simTacticalOver(st, battingSide, userXi, aiXi, bowlerIdx, tactic) {
       else if (st.aRuns > st.uRuns) st.winner = "ai";
       else st.winner = st.uWkts <= st.aWkts ? "user" : "ai";
 
-      // Compute Full-Time MVP
       const list = Object.values(st.perf || {});
       list.sort((a, b) => (b.runs + b.wkts * 24 - b.conc * 0.4) - (a.runs + a.wkts * 24 - a.conc * 0.4));
       st.mvp = list[0] || { name: "Squad Star", team: st.winner, runs: 0, balls: 0, wkts: 0, conc: 0 };
@@ -416,7 +450,7 @@ function hubView(user, prog) {
     for (let i = 1; i <= Math.min(4, cleared); i++) {
       replayRow.push({ text: `🔁 S${i}`, callback_data: `tr:go:${user.user_id}:${i}` });
     }
-    if (replayRow.length) rows.push(replayRow);
+        if (replayRow.length) rows.push(replayRow);
   }
   rows.push([
     { text: "📋 Playing XI", callback_data: `cb:xi:${user.user_id}` },
@@ -427,7 +461,7 @@ function hubView(user, prog) {
   const cap =
     `🌍 <b>WORLD XI TOUR · SOLO LADDER</b>${badge}\n` +
     `🏟️ <b>${esc(user.club_name)}</b>  ·  Cleared: <b>${cleared}/5</b>  ·  🪙 <code>${(user.coins || 0).toLocaleString()}</code>\n\n` +
-    `<i>Beat 5 iconic AI squads in 5-Over tactical matches with live Pitch Reports &amp; PlayStyle triggers to earn one-time Coins + OVR-Capped Packs!</i>`;
+    `<i>Beat 5 iconic AI squads in tactical 5-Over matches to earn Coins + Card 2.0 Reward Packs!</i>`;
 
   return { cap, kb: { inline_keyboard: rows } };
 }
@@ -440,14 +474,14 @@ function matchView(user, st, userXi) {
   if (st.phase === "toss") {
     const cap =
       `🌍 <b>WORLD TOUR · STAGE ${stage.id}: ${stage.title}</b> (${stage.ovr} OVR)\n` +
-      `${pitch.emoji} <b>Pitch Report:</b> ${pitch.name} — <i>${pitch.tip}</i>\n` +
-      `🔗 <b>${esc(user.club_name)}</b> Chem: <b>${st.userChem}/100</b>  ·  👑 Captain: <b>${esc(st.capName)}</b> (+2 CLT)\n\n` +
-      `🪙 <b>You won the toss!</b> Choose how to open this 5-Over clash:`;
+      `${pitch.emoji} <b>Pitch:</b> ${pitch.name} — <i>${pitch.tip}</i>\n` +
+      `🔗 <b>${esc(user.club_name)}</b> Chem: <b>${st.userChem}/100</b>  ·  👑 Capt: <b>${esc(shortNm(st.capName))}</b>\n\n` +
+      `🪙 <b>You won the toss!</b> Choose how to open this 5-Over match:`;
     const kb = {
       inline_keyboard: [
         [
           { text: "🏏 Bat First", callback_data: `tr:toss:${uid}:1` },
-              { text: "⚾ Bowl First", callback_data: `tr:toss:${uid}:0` }
+          { text: "⚾ Bowl First", callback_data: `tr:toss:${uid}:0` }
         ],
         [{ text: "🏳️ Exit to Tour Hub", callback_data: `tr:quit:${uid}` }]
       ]
@@ -455,25 +489,30 @@ function matchView(user, st, userXi) {
     return { cap, kb };
   }
 
-  const psText = (st.psCalls || []).length ? `\n✨ <b>PLAYSTYLE FIRED:</b> ${st.psCalls.join(" · ")}` : "";
-  const ballStr = (st.lastBalls || []).length ? `\n🎾 Last Over (${st.lastRuns}/${st.lastWkts}): <code>${st.lastBalls.join(" · ")}</code>` : "";
+  const commText = (st.comms || []).length ? `\n${st.comms.join("\n")}` : "";
+  const psText = (st.psCalls || []).length ? `\n✨ <b>PlayStyle:</b> ${st.psCalls.join(" · ")}` : "";
+  const ballStr = (st.lastBalls || []).length ? `\n🎾 Last Over (${shortNm(st.lastBowler)} · ${st.lastRuns}/${st.lastWkts}): <code>${st.lastBalls.join(" ")}</code>` : "";
   const chaseLine = st.inn === 2
     ? `  ·  🎯 Need <b>${Math.max(0, st.target + 1 - (st.phase === "bat" ? st.uRuns : st.aRuns))}</b> off <b>${(5 - st.over) * 6}</b>b`
     : "";
 
   if (st.phase === "bat") {
-    const batter = userXi[Math.min(st.uBatIdx, userXi.length - 1)];
+    const b1 = userXi[Math.min(st.uStr, userXi.length - 1)];
+    const b2 = userXi[Math.min(st.uNon, userXi.length - 1)];
+    const nextAiBwl = stage.xi[pickAiBowler(stage.xi, st.aiBwlOvers, st.lastAiBwl, st.over + 1)];
+    const warn = (st.allOutStreak || 0) >= 1 ? "!" : "";
     const cap =
-      `🏏 <b>BATTING · OVER ${st.over + 1}/5</b>  (${pitch.emoji} ${pitch.name})\n` +
+      `🏏 <b>YOU ARE BATTING · OVER ${st.over + 1}/5</b> (${pitch.emoji} ${pitch.name})\n` +
       `<b>${esc(user.club_name)}:</b> <code>${st.uRuns}/${st.uWkts}</code>${chaseLine}\n` +
-      `At Crease: <b>${esc(batter.name)}</b> (BAT ${batter.bat} · CLT ${batter.clutch})${ballStr}${psText}\n\n` +
-      `<i>Choose your batting approach for Over ${st.over + 1}:</i>`;
+      `👥 Crease: <b>${esc(getBatLine(st.perf, "user", b1.name))}</b>  ·  ${esc(getBatLine(st.perf, "user", b2.name))}\n` +
+      `⚾ Bowling Next: <b>${esc(shortNm(nextAiBwl.name))}</b> (${nextAiBwl.bwl} BWL)${ballStr}${commText}${psText}\n\n` +
+      `<i>Choose batting plan for Over ${st.over + 1}:</i>`;
     const kb = {
       inline_keyboard: [
         [
           { text: "🛡️ Steady", callback_data: `tr:bat:${uid}:s` },
           { text: "⚡ Attack", callback_data: `tr:bat:${uid}:a` },
-          { text: "🔥 All-Out", callback_data: `tr:bat:${uid}:x` }
+          { text: `🔥 All-Out${warn}`, callback_data: `tr:bat:${uid}:x` }
         ],
         [{ text: "🏳️ Forfeit Stage", callback_data: `tr:quit:${uid}` }]
       ]
@@ -481,10 +520,33 @@ function matchView(user, st, userXi) {
     return { cap, kb };
   }
 
-  // Bowling phase: show eligible bowlers (max 2 overs each)
+  const a1 = stage.xi[Math.min(st.aStr, stage.xi.length - 1)];
+  const a2 = stage.xi[Math.min(st.aNon, stage.xi.length - 1)];
+
+  if (st.pickBwl !== null && st.pickBwl !== undefined) {
+    const chosen = userXi[st.pickBwl] || userXi[0];
+    const cap =
+      `⚾ <b>BOWLING PLAN · OVER ${st.over + 1}/5</b> (${pitch.emoji} ${pitch.name})\n` +
+      `<b>${stage.title}:</b> <code>${st.aRuns}/${st.aWkts}</code>${chaseLine}\n` +
+      `👥 Crease: <b>${esc(getBatLine(st.perf, "ai", a1.name))}</b>  ·  ${esc(getBatLine(st.perf, "ai", a2.name))}\n` +
+      `🎯 Bowler Locked: <b>${esc(getBwlLine(st.perf, "user", chosen.name))}</b> (${chosen.bwl} BWL)\n\n` +
+      `<i>Select your delivery plan for this over:</i>`;
+    const kb = {
+      inline_keyboard: [
+        [
+          { text: "🎯 Yorker / Tight", callback_data: `tr:bwl:${uid}:${st.pickBwl}:t` },
+          { text: "🌪️ Variation", callback_data: `tr:bwl:${uid}:${st.pickBwl}:v` },
+          { text: "🔥 Aggressive", callback_data: `tr:bwl:${uid}:${st.pickBwl}:f` }
+        ],
+        [{ text: "⬅️ Change Bowler", callback_data: `tr:bclr:${uid}` }]
+      ]
+    };
+    return { cap, kb };
+  }
+
   const bowlers = userXi
     .map((c, idx) => ({ c, idx, used: st.uBwlOvers[idx] || 0 }))
-    .filter((x) => x.used < 2)
+    .filter((x) => x.used < 2 && x.idx !== st.lastUBwl)
     .sort((a, b) => b.c.bwl - a.c.bwl)
     .slice(0, 4);
 
@@ -495,8 +557,8 @@ function matchView(user, st, userXi) {
       const pss = getCardPlayStyles(x.c);
       const em = pss[0]?.emoji || "⚾";
       r.push({
-        text: `${em} ${x.c.name.split(" ").pop()} (${x.c.bwl}) [${x.used}/2]`,
-        callback_data: `tr:bwl:${uid}:${x.idx}:v`
+        text: `${em} ${shortNm(x.c.name)} (${x.c.bwl}) [${x.used}/2]`,
+        callback_data: `tr:bpick:${uid}:${x.idx}`
       });
     }
     bRows.push(r);
@@ -504,16 +566,14 @@ function matchView(user, st, userXi) {
   bRows.push([{ text: "🏳️ Forfeit Stage", callback_data: `tr:quit:${uid}` }]);
 
   const cap =
-    `⚾ <b>BOWLING · OVER ${st.over + 1}/5</b>  (${pitch.emoji} ${pitch.name})\n` +
-    `<b>${stage.title}:</b> <code>${st.aRuns}/${st.aWkts}</code>${chaseLine}${ballStr}${psText}\n\n` +
-    `<i>Select your bowler for Over ${st.over + 1} (max 2 overs per bowler):</i>`;
+    `⚾ <b>YOU ARE BOWLING · OVER ${st.over + 1}/5</b> (${pitch.emoji} ${pitch.name})\n` +
+    `<b>${stage.title}:</b> <code>${st.aRuns}/${st.aWkts}</code>${chaseLine}\n` +
+    `👥 Crease: <b>${esc(getBatLine(st.perf, "ai", a1.name))}</b>  ·  ${esc(getBatLine(st.perf, "ai", a2.name))}${ballStr}${commText}${psText}\n\n` +
+    `<i>Pick your bowler for Over ${st.over + 1} (no back-to-back overs):</i>`;
 
   return { cap, kb: { inline_keyboard: bRows } };
 }
 
-// =========================================================================
-// PUBLIC COMMAND & CALLBACK HANDLERS
-// =========================================================================
 export async function showClubTour(env, origin, chatId, userId, firstName, replyToId = null) {
   const { user } = await ensureClubUser(env, userId, firstName);
   const prog = await getTourProg(env, userId);
@@ -561,6 +621,24 @@ export async function handleClubTourCallback(env, origin, cb) {
     return swapMedia(`/img/clubtour?v=hub&user=${encodeURIComponent(uid)}&t=${Date.now()}`, cap, kb);
   }
 
+  if (act === "pack") {
+    const cid = parts[3];
+    const card = getCardById(cid, 0);
+    if (!card) return toast("Reward already opened!", true);
+    await toast(`🎁 Unlocked ${card.name} (${card.ovr} OVR)!`);
+    const cap =
+      `🎁 <b>WORLD TOUR REWARD UNLOCKED!</b>\n` +
+      `⭐ <b>${esc(card.name)}</b> (${card.ovr} OVR · ${card.role} · ${card.nat})\n` +
+      `<i>Added to your Club Bench (or auto-upgraded if duplicate).</i>`;
+    const kb = {
+      inline_keyboard: [[
+        { text: "🌍 Back to World Tour", callback_data: `tr:hub:${uid}` },
+        { text: "📋 Playing XI", callback_data: `cb:xi:${uid}` }
+      ]]
+    };
+    return swapMedia(`/img/clubcard?cid=${encodeURIComponent(cid)}&t=${Date.now()}`, cap, kb);
+  }
+
   const xiRows = await getUserXi(env, uid);
   if (xiRows.length < 11) {
     return toast("Fill all 11 Playing XI slots first! Use /autoset.", true);
@@ -578,21 +656,13 @@ export async function handleClubTourCallback(env, origin, cb) {
     const chem = calcSquadChem(xiRows, user.captain_uid || 0);
 
     const st = {
-      stage: stage.id,
-      pitchKey,
-      inn: 1,
-      over: 0,
-      phase: "toss",
-      target: 0,
-      uRuns: 0, uWkts: 0, uBatIdx: 0, uBwlOvers: {},
-      aRuns: 0, aWkts: 0, aBatIdx: 0, aiBwlOvers: {},
-      userChem: chem.chem,
-      capName: chem.captainName,
-      lastBalls: [], lastRuns: 0, lastWkts: 0, psCalls: [],
-      perf: {},
-      winner: null,
-      mvp: null,
-      rewardText: ""
+      stage: stage.id, pitchKey, inn: 1, over: 0, phase: "toss", target: 0,
+      uRuns: 0, uWkts: 0, uStr: 0, uNon: 1, uNext: 2, uBwlOvers: {}, lastUBwl: -1,
+      aRuns: 0, aWkts: 0, aStr: 0, aNon: 1, aNext: 2, aiBwlOvers: {}, lastAiBwl: -1,
+      pickBwl: null, allOutStreak: 0,
+      userChem: chem.chem, capName: chem.captainName,
+      lastBalls: [], lastBowler: "", lastRuns: 0, lastWkts: 0, psCalls: [], comms: [],
+      perf: {}, winner: null, mvp: null, rewardText: "", rewardCid: null
     };
 
     await env.DB.prepare("UPDATE club_tour_prog SET active_json = ?, updated_at = ? WHERE user_id = ?")
@@ -622,20 +692,41 @@ export async function handleClubTourCallback(env, origin, cb) {
     return swapMedia(`/img/clubtour?v=live&user=${encodeURIComponent(uid)}&t=${Date.now()}`, cap, kb);
   }
 
+  if (act === "bpick" && st.phase === "bowl") {
+    const bIdx = parseInt(parts[3] || "0", 10);
+    if ((st.uBwlOvers[bIdx] || 0) >= 2) return toast("Bowler finished 2-over quota!", true);
+    if (bIdx === st.lastUBwl) return toast("Cannot bowl consecutive overs!", true);
+    st.pickBwl = bIdx;
+    await env.DB.prepare("UPDATE club_tour_prog SET active_json = ?, updated_at = ? WHERE user_id = ?")
+      .bind(JSON.stringify(st), Date.now(), uid).run();
+    await toast(`Selected ${shortNm(userXi[bIdx]?.name)}`);
+    const { cap, kb } = matchView(user, st, userXi);
+    return tg(env, "editMessageCaption", { chat_id: chatId, message_id: msgId, caption: cap, parse_mode: "HTML", reply_markup: kb });
+  }
+
+  if (act === "bclr" && st.phase === "bowl") {
+    st.pickBwl = null;
+    await env.DB.prepare("UPDATE club_tour_prog SET active_json = ?, updated_at = ? WHERE user_id = ?")
+      .bind(JSON.stringify(st), Date.now(), uid).run();
+    await toast("Pick another bowler");
+    const { cap, kb } = matchView(user, st, userXi);
+    return tg(env, "editMessageCaption", { chat_id: chatId, message_id: msgId, caption: cap, parse_mode: "HTML", reply_markup: kb });
+  }
+
   if (act === "bat" && st.phase === "bat") {
     const tac = parts[3] || "a";
-    const aiBwlIdx = pickAiBowler(stage.xi, st.aiBwlOvers, st.over + 1);
+    const aiBwlIdx = pickAiBowler(stage.xi, st.aiBwlOvers, st.lastAiBwl, st.over + 1);
     st = simTacticalOver(st, "user", userXi, stage.xi, aiBwlIdx, tac);
   } else if (act === "bwl" && st.phase === "bowl") {
     const bIdx = parseInt(parts[3] || "0", 10);
-    if ((st.uBwlOvers[bIdx] || 0) >= 2) return toast("That bowler finished their 2-over quota!", true);
+    if ((st.uBwlOvers[bIdx] || 0) >= 2) return toast("Bowler finished 2-over quota!", true);
+    if (bIdx === st.lastUBwl) return toast("Cannot bowl consecutive overs!", true);
     const tac = parts[4] || "v";
     st = simTacticalOver(st, "ai", userXi, stage.xi, bIdx, tac);
   } else {
     return toast("Action expired — tap Refresh!", true);
   }
 
-  // Handle Match Completion & Rewards
   if (st.phase === "done") {
     const won = st.winner === "user";
     let rewardLine = "";
@@ -646,14 +737,8 @@ export async function handleClubTourCallback(env, origin, cb) {
         await env.DB.prepare("UPDATE club_users SET coins = coins + ? WHERE user_id = ?").bind(stage.coins, uid).run();
         await env.DB.prepare("UPDATE club_tour_prog SET cleared_stage = ?, tour_wins = tour_wins + 1, active_json = ?, updated_at = ? WHERE user_id = ?")
           .bind(stage.id, JSON.stringify(st), Date.now(), uid).run();
-        const packTxt = packRes.status === "upgraded"
-          ? `${packRes.card.name} (+${packRes.newUpg})`
-          : packRes.status === "promoted"
-            ? `${packRes.card.name} (${packRes.card.ovr} OVR)`
-            : packRes.status === "coins"
-              ? `+${packRes.refund} Coins`
-              : `${packRes.card.name} (${packRes.card.ovr} ${packRes.card.role})`;
-        rewardLine = `+${stage.coins} Coins & ${packTxt}`;
+        st.rewardCid = packRes.card?.id || null;
+        rewardLine = `+${stage.coins} Coins & ${stage.packName} Pack`;
         st.rewardText = rewardLine;
       } else {
         await env.DB.prepare("UPDATE club_users SET coins = coins + 50 WHERE user_id = ?").bind(uid).run();
@@ -672,21 +757,20 @@ export async function handleClubTourCallback(env, origin, cb) {
 
     await toast(won ? `🏆 Beat ${stage.title}!` : `${stage.title} won!`);
     const mvp = st.mvp || { name: "Star", runs: 0, wkts: 0 };
-    const mvpLine = `${esc(mvp.name)} (${mvp.runs} runs · ${mvp.wkts} wkts)`;
     const cap =
       `${won ? "🏆 <b>WORLD TOUR VICTORY!</b>" : "💥 <b>TOUR STAGE DEFEAT</b>"}  ·  Stage ${stage.id}: ${stage.title}\n` +
       `📊 <b>${esc(user.club_name)}:</b> <code>${st.uRuns}/${st.uWkts}</code>  vs  <b>${stage.title}:</b> <code>${st.aRuns}/${st.aWkts}</code>\n` +
-      `⭐ <b>Match MVP:</b> ${mvpLine}\n` +
+      `⭐ <b>Match MVP:</b> ${esc(mvp.name)} (${mvp.runs} runs · ${mvp.wkts} wkts)\n` +
       `${won ? `🎁 <b>Reward:</b> ${esc(rewardLine)}` : "<i>Regroup and challenge this stage again!</i>"}`;
 
     const nextId = won && stage.id < 5 ? stage.id + 1 : stage.id;
-    const kb = {
-      inline_keyboard: [
-        [{ text: won && stage.id < 5 ? `⚔️ Next: Stage ${nextId}` : `🔁 Rematch Stage ${stage.id}`, callback_data: `tr:go:${uid}:${nextId}` }],
-        [{ text: "🌍 World Tour Hub", callback_data: `tr:hub:${uid}` }]
-      ]
-    };
-    return swapMedia(`/img/clubtour?v=mvp&user=${encodeURIComponent(uid)}&t=${Date.now()}`, cap, kb);
+    const kbRows = [];
+    if (st.rewardCid) {
+      kbRows.push([{ text: "🎁 Open Stage Reward Pack (Card 2.0)", callback_data: `tr:pack:${uid}:${st.rewardCid}` }]);
+    }
+    kbRows.push([{ text: won && stage.id < 5 ? `⚔️ Next: Stage ${nextId}` : `🔁 Rematch Stage ${stage.id}`, callback_data: `tr:go:${uid}:${nextId}` }]);
+    kbRows.push([{ text: "🌍 World Tour Hub", callback_data: `tr:hub:${uid}` }]);
+    return swapMedia(`/img/clubtour?v=mvp&user=${encodeURIComponent(uid)}&t=${Date.now()}`, cap, { inline_keyboard: kbRows });
   }
 
   await env.DB.prepare("UPDATE club_tour_prog SET active_json = ?, updated_at = ? WHERE user_id = ?")
@@ -696,9 +780,6 @@ export async function handleClubTourCallback(env, origin, cb) {
   return swapMedia(`/img/clubtour?v=live&user=${encodeURIComponent(uid)}&t=${Date.now()}`, cap, kb);
 }
 
-// =========================================================================
-// SVG GRAPHICS ENGINE (HUB LADDER + LIVE MATCHBOARD + FULL-TIME MVP)
-// =========================================================================
 export async function renderClubTourSvg(env, sp) {
   await ensureTourSchema(env);
   const v = sp.get("v") || "hub";
@@ -710,7 +791,6 @@ export async function renderClubTourSvg(env, sp) {
   const prog = await getTourProg(env, userId);
   const cleared = prog.cleared_stage || 0;
 
-  // --- 1. TOUR LADDER HUB ---
   if (v === "hub") {
     let rowsSvg = "";
     TOUR_STAGES.forEach((s, idx) => {
@@ -728,38 +808,27 @@ export async function renderClubTourSvg(env, sp) {
         <rect x="48" y="${y + 15}" width="52" height="48" rx="12" fill="#060B12" stroke="${border}" stroke-width="1.2"/>
         <text x="74" y="${y + 36}" text-anchor="middle" font-family="${FONT}" font-size="10" font-weight="800" fill="#94A3B8">OVR</text>
         <text x="74" y="${y + 56}" text-anchor="middle" font-family="${FONT}" font-size="20" font-weight="900" fill="${pillCol}">${s.ovr}</text>
-
         <text x="118" y="${y + 34}" font-family="${FONT}" font-size="19" font-weight="900" fill="#FFFFFF">STAGE ${s.id} · ${esc(s.title)}</text>
         <text x="118" y="${y + 58}" font-family="${FONT}" font-size="12" font-weight="700" fill="#94A3B8">${esc(s.subtitle)}  ·  PITCH: ${pitchLbl}</text>
-
         <text x="720" y="${y + 34}" text-anchor="end" font-family="${FONT}" font-size="14" font-weight="900" fill="#FDE047">+${s.coins} COINS</text>
         <text x="720" y="${y + 56}" text-anchor="end" font-family="${FONT}" font-size="11.5" font-weight="700" fill="#38BDF8">${esc(s.packName)}</text>
-
         <rect x="740" y="${y + 23}" width="110" height="32" rx="16" fill="#060B12" stroke="${pillCol}" stroke-width="1.2"/>
         <text x="795" y="${y + 44}" text-anchor="middle" font-family="${FONT}" font-size="11.5" font-weight="900" letter-spacing="1" fill="${pillCol}">${pillTxt}</text>
       `;
     });
 
     return `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="620" viewBox="0 0 900 620">
-      <defs>
-        <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="#0B111E"/><stop offset="100%" stop-color="#04070D"/>
-        </linearGradient>
-      </defs>
+      <defs><linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#0B111E"/><stop offset="100%" stop-color="#04070D"/></linearGradient></defs>
       <rect width="900" height="620" fill="url(#bg)"/>
       <rect x="20" y="18" width="860" height="584" rx="22" fill="none" stroke="#FACC15" stroke-opacity="0.35" stroke-width="1.5"/>
-
       <text x="44" y="54" font-family="${FONT}" font-size="12" font-weight="800" letter-spacing="3" fill="#FACC15">PRIME PITCH 2.0 · SOLO VS ICONIC AI</text>
       <text x="44" y="94" font-family="${FONT}" font-size="32" font-weight="900" fill="#FFFFFF">WORLD XI TOUR</text>
-
       <rect x="590" y="34" width="128" height="68" rx="14" fill="#0B1220" stroke="#34D399" stroke-width="1.3"/>
       <text x="654" y="57" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="800" fill="#94A3B8">PROGRESS</text>
       <text x="654" y="88" text-anchor="middle" font-family="${FONT}" font-size="26" font-weight="900" fill="#34D399">${cleared}/5</text>
-
       <rect x="732" y="34" width="136" height="68" rx="14" fill="#14110A" stroke="#FACC15" stroke-width="1.3"/>
       <text x="800" y="57" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="800" fill="#94A3B8">WALLET</text>
       <text x="800" y="88" text-anchor="middle" font-family="${FONT}" font-size="22" font-weight="900" fill="#FDE047">${(user.coins || 0).toLocaleString()}</text>
-
       ${rowsSvg}
     </svg>`;
   }
@@ -769,7 +838,6 @@ export async function renderClubTourSvg(env, sp) {
   const stage = getStage(st.stage);
   const pitch = TOUR_PITCHES[st.pitchKey] || TOUR_PITCHES.balanced;
 
-  // --- 2. FULL-TIME MVP CARD ---
   if (v === "mvp" || st.phase === "done") {
     const won = st.winner === "user";
     const accent = won ? "#34D399" : "#F43F5E";
@@ -779,39 +847,30 @@ export async function renderClubTourSvg(env, sp) {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="520" viewBox="0 0 900 520">
       <rect width="900" height="520" fill="#060A13"/>
       <rect x="20" y="20" width="860" height="480" rx="22" fill="#0A101D" stroke="${accent}" stroke-opacity="0.65" stroke-width="2"/>
-
       <text x="450" y="64" text-anchor="middle" font-family="${FONT}" font-size="13" font-weight="800" letter-spacing="3" fill="${accent}">WORLD XI TOUR · STAGE ${stage.id} FULL TIME</text>
       <text x="450" y="110" text-anchor="middle" font-family="${FONT}" font-size="38" font-weight="900" fill="#FFFFFF">${won ? "STAGE CLEARED" : "STAGE DEFEAT"}</text>
-
       <rect x="64" y="142" width="356" height="96" rx="16" fill="#060B12" stroke="${won ? "#34D399" : "#334155"}" stroke-width="1.5"/>
       <text x="242" y="174" text-anchor="middle" font-family="${FONT}" font-size="14" font-weight="800" fill="#94A3B8">${esc(user.club_name.toUpperCase().slice(0, 18))}</text>
       <text x="242" y="220" text-anchor="middle" font-family="${FONT}" font-size="38" font-weight="900" fill="#FFFFFF">${st.uRuns}/${st.uWkts}</text>
-
       <text x="450" y="198" text-anchor="middle" font-family="${FONT}" font-size="18" font-weight="900" fill="#64748B">VS</text>
-
       <rect x="480" y="142" width="356" height="96" rx="16" fill="#060B12" stroke="${!won ? "#F43F5E" : "#334155"}" stroke-width="1.5"/>
       <text x="658" y="174" text-anchor="middle" font-family="${FONT}" font-size="14" font-weight="800" fill="#94A3B8">${esc(stage.title)}</text>
       <text x="658" y="220" text-anchor="middle" font-family="${FONT}" font-size="38" font-weight="900" fill="#FFFFFF">${st.aRuns}/${st.aWkts}</text>
-
       <rect x="64" y="264" width="772" height="122" rx="18" fill="#151107" stroke="#FACC15" stroke-width="1.8"/>
       <text x="96" y="298" font-family="${FONT}" font-size="12" font-weight="900" letter-spacing="2.5" fill="#FACC15">PLAYER OF THE MATCH · MVP</text>
       <text x="96" y="340" font-family="${FONT}" font-size="30" font-weight="900" fill="#FFFFFF">${esc(mvp.name.toUpperCase())}</text>
       <text x="96" y="368" font-family="${FONT}" font-size="13" font-weight="700" fill="#94A3B8">${esc(mvpTeam.toUpperCase())}</text>
-
       <rect x="576" y="286" width="112" height="78" rx="12" fill="#060B12" stroke="#FACC15" stroke-opacity="0.5"/>
       <text x="632" y="312" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" fill="#94A3B8">RUNS</text>
       <text x="632" y="348" text-anchor="middle" font-family="${FONT}" font-size="28" font-weight="900" fill="#FDE047">${mvp.runs}</text>
-
       <rect x="702" y="286" width="112" height="78" rx="12" fill="#060B12" stroke="#38BDF8" stroke-opacity="0.5"/>
       <text x="758" y="312" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" fill="#94A3B8">WKTS</text>
       <text x="758" y="348" text-anchor="middle" font-family="${FONT}" font-size="28" font-weight="900" fill="#38BDF8">${mvp.wkts}</text>
-
       <rect x="64" y="410" width="772" height="62" rx="14" fill="#060B12" stroke="${accent}" stroke-opacity="0.5"/>
       <text x="450" y="447" text-anchor="middle" font-family="${FONT}" font-size="17" font-weight="900" fill="${accent}">${esc((st.rewardText || "MATCH COMPLETE").toUpperCase())}</text>
     </svg>`;
   }
 
-  // --- 3. LIVE TACTICAL MATCHBOARD ---
   const balls = st.lastBalls || [];
   let ballChips = "";
   for (let i = 0; i < 6; i++) {
@@ -824,9 +883,8 @@ export async function renderClubTourSvg(env, sp) {
   }
 
   const psBanner = (st.psCalls || []).length
-      ? st.psCalls.map((s) => s.replace(/[^\x20-\x7E]/g, "").trim()).join("   |   ")
-    : `PITCH: ${pitch.name}  ·  CAPTAIN AURA +2 CLT ACTIVE`;
-
+    ? st.psCalls.map((s) => s.replace(/[^\x20-\x7E]/g, "").trim()).join("   |   ")
+    : `PITCH: ${pitch.name}  ·  CAPTAIN AURA ACTIVE`;
   const statusText = st.phase === "toss"
     ? "TOSS WON — CHOOSE BAT OR BOWL"
     : `INNINGS ${st.inn}  ·  OVER ${st.over}/5${st.inn === 2 ? `  ·  TARGET ${st.target + 1}` : ""}`;
@@ -834,27 +892,21 @@ export async function renderClubTourSvg(env, sp) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="520" viewBox="0 0 900 520">
     <rect width="900" height="520" fill="#050911"/>
     <rect x="20" y="20" width="860" height="480" rx="22" fill="#0A101E" stroke="#334155" stroke-width="1.6"/>
-
     <text x="48" y="60" font-family="${FONT}" font-size="13" font-weight="800" letter-spacing="2.5" fill="#FACC15">STAGE ${stage.id} · ${esc(stage.title)} (${stage.ovr} OVR)</text>
     <rect x="650" y="38" width="204" height="32" rx="16" fill="#060B12" stroke="${pitch.color}" stroke-width="1.3"/>
     <text x="752" y="59" text-anchor="middle" font-family="${FONT}" font-size="12" font-weight="900" letter-spacing="1" fill="${pitch.color}">PITCH: ${pitch.name}</text>
-
     <rect x="48" y="92" width="376" height="122" rx="16" fill="#060B12" stroke="${st.phase === "bat" ? "#FACC15" : "#1E293B"}" stroke-width="${st.phase === "bat" ? 2 : 1.2}"/>
     <text x="236" y="128" text-anchor="middle" font-family="${FONT}" font-size="14" font-weight="800" fill="#94A3B8">${esc(user.club_name.toUpperCase().slice(0, 18))}</text>
     <text x="236" y="182" text-anchor="middle" font-family="${FONT}" font-size="44" font-weight="900" fill="#FFFFFF">${st.uRuns}/${st.uWkts}</text>
-    <text x="236" y="204" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" fill="#34D399">CHEM ${st.userChem}/100</text>
-
+    <text x="236" y="204" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" fill="#34D399">${st.phase === "bat" ? "BATTING NOW" : "FIELDING"}</text>
     <rect x="476" y="92" width="376" height="122" rx="16" fill="#060B12" stroke="${st.phase === "bowl" ? "#FACC15" : "#1E293B"}" stroke-width="${st.phase === "bowl" ? 2 : 1.2}"/>
     <text x="664" y="128" text-anchor="middle" font-family="${FONT}" font-size="14" font-weight="800" fill="#94A3B8">${esc(stage.title)}</text>
     <text x="664" y="182" text-anchor="middle" font-family="${FONT}" font-size="44" font-weight="900" fill="#FFFFFF">${st.aRuns}/${st.aWkts}</text>
-    <text x="664" y="204" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" fill="#38BDF8">AI SQUAD · ${stage.ovr} OVR</text>
-
+    <text x="664" y="204" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" fill="#38BDF8">${st.phase === "bowl" ? "BATTING NOW" : "FIELDING"}</text>
     <rect x="190" y="234" width="520" height="36" rx="18" fill="#111827" stroke="#FACC15" stroke-opacity="0.5"/>
     <text x="450" y="257" text-anchor="middle" font-family="${FONT}" font-size="13.5" font-weight="900" letter-spacing="1.5" fill="#FDE047">${statusText}</text>
-
     <text x="450" y="298" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="800" letter-spacing="2" fill="#94A3B8">LAST OVER BREAKDOWN</text>
     ${ballChips}
-
     <rect x="48" y="394" width="804" height="74" rx="16" fill="#140D24" stroke="#C084FC" stroke-opacity="0.7" stroke-width="1.5"/>
     <text x="450" y="422" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="900" letter-spacing="2.5" fill="#C084FC">MATCH ENGINE 2.0 · LIVE TRIGGER</text>
     <text x="450" y="452" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="900" fill="#FFFFFF">${esc(psBanner.toUpperCase())}</text>
