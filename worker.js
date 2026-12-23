@@ -325,30 +325,7 @@ async function handleMessage(env, origin, msg) {
       });
     }
   }
-      const token = env.BOT_TOKEN || env.TELEGRAM_BOT_TOKEN || env.TG_TOKEN || env.TOKEN;
-      if (!token) throw new Error("Bot token env var not found");
-      const pick = repPhotos[Math.min(1, repPhotos.length - 1)];
-      const fInfo = await tg(env, "getFile", { file_id: pick.file_id });
-      const fPath = fInfo?.result?.file_path;
-      if (!fPath) throw new Error("Telegram getFile failed");
-      const imgRes = await fetch(`https://api.telegram.org/file/bot${token}/${fPath}`);
-      if (!imgRes.ok) throw new Error(`Photo download HTTP ${imgRes.status}`);
-      const bytes = new Uint8Array(await imgRes.arrayBuffer());
-      let bin = "";
-      for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode(...bytes.subarray(i, i + 8192));
-      const dataUri = `data:image/jpeg;base64,${btoa(bin)}`;
-      await saveCustomPhoto(env, pName, dataUri);
-      return tg(env, "sendMessage", {
-        chat_id: chatId, reply_to_message_id: msg.message_id,
-        text: `✅ Saved custom photo for ${pName}! Run /xi to see it live.`
-      });
-    } catch (e) {
-      return tg(env, "sendMessage", {
-        chat_id: chatId, reply_to_message_id: msg.message_id,
-        text: `❌ /setpic error: ${e.message}`
-      });
-    }
-  }
+    
   if (cmd === "/delpic" && userId === ADMIN_ID) {
     const pName = text.replace(/^\/delpic(@\S+)?\s*/i, "").trim();
     if (pName) await deleteCustomPhoto(env, pName);
