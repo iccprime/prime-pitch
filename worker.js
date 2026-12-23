@@ -338,7 +338,7 @@ async function handleMessage(env, origin, msg) {
 }
 
 async function handleCallback(env, origin, cb) {
-    if (MAINTENANCE) {
+  if (MAINTENANCE && String(cb.from?.id) !== ADMIN_ID) {
     return tg(env, "answerCallbackQuery", {
       callback_query_id: cb.id,
       text: "🛠️ Prime Pitch is under scheduled maintenance. All squads and coins are safe — back live shortly!",
