@@ -108,16 +108,47 @@ function pickWeightedRarity(weights) {
   return weights[weights.length - 1][0];
 }
 
-function rollCard(pack, forceRarity = null, excludeIds = new Set()) {
+const normName = (n) => String(n || "").trim().toLowerCase();
+
+async function findOwnedByName(env, userId, playerName) {
+  const target = normName(playerName);
+  const res = await env.DB.prepare(
+    "SELECT uid, card_id, xi_slot, upgrade FROM club_cards WHERE user_id = ? AND xi_slot >= 0"
+  ).bind(String(userId)).all();
+  let best = null;
+  for (const r of res.results || []) {
+    const card = getCardById(r.card_id, r.upgrade || 0);
+    if (card && normName(card.name) === target) {
+      if (!best || card.ovr > best.card.ovr) best = { ...r, card };
+    }
+  }
+  return best;
+}
+
+async function getUserMaxedNames(env, userId) {
+  const res = await env.DB.prepare(
+    "SELECT card_id, upgrade FROM club_cards WHERE user_id = ? AND xi_slot >= 0"
+  ).bind(String(userId)).all();
+  const blocked = new Set();
+  for (const r of res.results || []) {
+    const c = getCardById(r.card_id, r.upgrade || 0);
+    if (c && (c.ovr >= 99 || (r.upgrade || 0) >= 5)) blocked.add(normName(c.name));
+  }
+  return blocked;
+}
+
+function rollCard(pack, forceRarity = null, excludeIds = new Set(), blockedNames = new Set()) {
   const pool = allCards();
   const rar = forceRarity || pickWeightedRarity(pack.weights);
+  const ok = (c) => !excludeIds.has(c.id) && !blockedNames.has(normName(c.name));
   let cand = pool.filter((c) =>
     c.rarity === rar &&
     c.ovr >= (pack.minOvr || 0) &&
     (!pack.roles || pack.roles.includes(c.role)) &&
-    !excludeIds.has(c.id)
+    ok(c)
   );
-  if (!cand.length) cand = pool.filter((c) => c.rarity === rar && !excludeIds.has(c.id));
+  if (!cand.length) cand = pool.filter((c) => c.rarity === rar && ok(c));
+  if (!cand.length) cand = pool.filter((c) => ok(c));
   if (!cand.length) cand = pool.filter((c) => !excludeIds.has(c.id));
   return cand[Math.floor(Math.random() * cand.length)] || pool[0];
 }
@@ -138,20 +169,29 @@ async function getTradeableBench(env, userId) {
 }
 
 async function grantCardToUser(env, userId, cardId, baseUpgrade = 0) {
-  const dup = await env.DB.prepare("SELECT uid, upgrade FROM club_cards WHERE user_id = ? AND card_id = ? AND xi_slot >= 0").bind(userId, cardId).first();
-  const card = getCardById(cardId, baseUpgrade);
-  if (dup && dup.upgrade < 5) {
-    await env.DB.prepare("UPDATE club_cards SET upgrade = upgrade + 1 WHERE uid = ?").bind(dup.uid).run();
-    return { status: "upgraded", card, newUpg: dup.upgrade + 1 };
-  }
+  const incoming = getCardById(cardId, baseUpgrade);
+  const dup = await findOwnedByName(env, userId, incoming.name);
+
   if (dup) {
-    const sell = RARITY_META[card.rarity]?.sell || 50;
+    if (incoming.ovr > dup.card.ovr) {
+      const nextUpg = incoming.ovr >= 99 ? 0 : Math.min(5, Math.max(baseUpgrade, dup.upgrade));
+      await env.DB.prepare("UPDATE club_cards SET card_id = ?, upgrade = ? WHERE uid = ?")
+        .bind(cardId, nextUpg, dup.uid).run();
+      return { status: "upgraded", card: getCardById(cardId, nextUpg), newUpg: nextUpg };
+    }
+    if (dup.card.ovr < 99 && dup.upgrade < 5) {
+      const nextUpg = dup.upgrade + 1;
+      await env.DB.prepare("UPDATE club_cards SET upgrade = ? WHERE uid = ?").bind(nextUpg, dup.uid).run();
+      return { status: "upgraded", card: getCardById(dup.card_id, nextUpg), newUpg: nextUpg };
+    }
+    const sell = RARITY_META[incoming.rarity]?.sell || 50;
     await env.DB.prepare("UPDATE club_users SET coins = coins + ? WHERE user_id = ?").bind(sell, userId).run();
-    return { status: "maxed", card, refund: sell };
+    return { status: "maxed", card: incoming, refund: sell };
   }
+
   await env.DB.prepare("INSERT INTO club_cards (user_id, card_id, xi_slot, upgrade, untradeable) VALUES (?, ?, 0, ?, 0)")
     .bind(userId, cardId, baseUpgrade).run();
-  return { status: "signed", card };
+  return { status: "signed", card: incoming };
 }
 
 function shopCaption(user, tab) {
@@ -170,7 +210,7 @@ function shopKb(uid, tab = 1) {
       inline_keyboard: [
         [{ text: "🏏 Batting · 450 🪙", callback_data: `cs:buy:${uid}:bat` }, { text: "🎯 Bowling · 450 🪙", callback_data: `cs:buy:${uid}:bwl` }],
         [{ text: "📦 3x Bundle · 1,100 🪙", callback_data: `cs:buy:${uid}:bundle` }, { text: "📦 Core Vaults", callback_data: `cs:tab:${uid}:1` }],
-        [{ text: "🌟 Daily Desk", callback_data: `cs:daily:${uid}` }, { text: "🏛️ Transfer Market", callback_data: `cs:mkt:${uid}:0` }],
+        { text: "📜 Daily & Weekly Quests", callback_data: `cq:tab:${uid}:d` }
         [{ text: "ℹ️ Pack Odds & Pity", callback_data: `cs:odds:${uid}` }]
       ]
     };
@@ -179,7 +219,7 @@ function shopKb(uid, tab = 1) {
     inline_keyboard: [
       [{ text: "⚡ Starter · 200 🪙", callback_data: `cs:buy:${uid}:spark` }, { text: "💎 Premier · 650 🪙", callback_data: `cs:buy:${uid}:premier` }],
       [{ text: "👑 Icon · 1,600 🪙", callback_data: `cs:buy:${uid}:icon` }, { text: "🎯 Role & 3x Packs", callback_data: `cs:tab:${uid}:2` }],
-      [{ text: "🌟 Daily Desk", callback_data: `cs:daily:${uid}` }, { text: "🏛️ Transfer Market", callback_data: `cs:mkt:${uid}:0` }],
+      { text: "📜 Daily & Weekly Quests", callback_data: `cq:tab:${uid}:d` }
       [{ text: "ℹ️ Pack Odds & Pity", callback_data: `cs:odds:${uid}` }]
     ]
   };
@@ -363,12 +403,14 @@ export async function handleClubShopCallback(env, origin, cb) {
     const forceEpicPlus = nextPity >= 10;
     const pulled = [];
     const used = new Set();
-
+  const blockedNames = await getUserMaxedNames(env, uid);
+  
     for (let i = 0; i < pack.count; i++) {
       let forced = null;
       if (i === 0 && forceEpicPlus) forced = Math.random() < 0.28 ? R_I : R_E;
       else if (pack.key === "bundle" && i === 0) forced = pickWeightedRarity([[R_R, 68], [R_E, 26], [R_I, 6]]);
-      const c = rollCard(pack, forced, used);
+          const c = rollCard(pack, forced, used, blockedNames);
+    blockedNames.add(normName(c.name));
       used.add(c.id);
       pulled.push(c);
     }
@@ -420,9 +462,11 @@ export async function handleClubShopCallback(env, origin, cb) {
         await swapMedia(`/img/clubshop?v=walkout&step=2&cid=${encodeURIComponent(c.id)}&t=${Date.now()}`, `🏟️  <b>${esc(c.nat)}  ·  ${esc(c.role)}</b>\n<i>Stepping out onto the turf...</i>`, { inline_keyboard: [] });
     await sleep(1200);
 
-    const dup = await env.DB.prepare("SELECT upgrade FROM club_cards WHERE user_id = ? AND card_id = ? AND xi_slot >= 0").bind(uid, c.id).first();
+        const dup = await findOwnedByName(env, uid, c.name);
     const qs = quickSellValue(pack, c);
-    const keepLbl = dup && dup.upgrade < 5 ? `⚡ Upgrade (+${dup.upgrade + 1} OVR)` : "✅ Sign to Bench";
+    const keepLbl = dup
+      ? (c.ovr > dup.card.ovr ? `⬆️ Promote to ${c.ovr} OVR` : `⚡ Upgrade (+1 OVR)`)
+      : "✅ Sign to Bench";
     const cap =
       `${pack.ico}  <b>${esc(c.name.toUpperCase())}</b>  (${c.ovr} OVR · ${rm.name})${forceEpicPlus ? "\n✨  <i>10-Pack Pity Guaranteed Pull!</i>" : ""}\n\n` +
       `🏏 BAT <b>${c.bat}</b>   ·   ⚾ BWL <b>${c.bwl}</b>   ·   🔥 CLT <b>${c.clutch}</b>\n` +
@@ -482,38 +526,10 @@ export async function handleClubShopCallback(env, origin, cb) {
   }
 
   // --- DAILY SCOUTING DESK ---
-  if (act === "daily") {
-    const owner = parts[2];
-    if (uid !== owner) return toast("Type /clubshop to open your own Daily Desk!", true);
-    const d = await buildDailyView(env, uid);
-    await toast("Daily Scouting Desk");
-    return swapMedia(`/img/clubshop?v=daily&user=${encodeURIComponent(uid)}&t=${Date.now()}`, d.cap, d.kb);
+  if (act === "daily" || act === "dbuy") {
+    return toast("Daily Desk has been replaced by Daily & Weekly Quests! Use /clubquests.", true);
   }
 
-  if (act === "dbuy") {
-    const owner = parts[2], slot = parseInt(parts[3], 10);
-    if (uid !== owner) return toast("Type /clubshop for your own Daily Desk!", true);
-    const dk = dayKey();
-    const item = getDailyLineup(dk)[slot];
-    if (!item) return toast("Invalid slot!", true);
-
-    const already = await env.DB.prepare("SELECT 1 FROM club_daily_buys WHERE day_key = ? AND user_id = ? AND slot = ?").bind(dk, uid, slot).first();
-    if (already) return toast("Already signed today!", true);
-
-    const pay = await env.DB.prepare("UPDATE club_users SET coins = coins - ? WHERE user_id = ? AND coins >= ?").bind(item.price, uid, item.price).run();
-    if (!pay.meta?.changes) return toast(`Need ${item.price} Pitch Coins!`, true);
-
-    const rec = await env.DB.prepare("INSERT OR IGNORE INTO club_daily_buys (day_key, user_id, slot) VALUES (?, ?, ?)").bind(dk, uid, slot).run();
-    if (!rec.meta?.changes) {
-      await env.DB.prepare("UPDATE club_users SET coins = coins + ? WHERE user_id = ?").bind(item.price, uid).run();
-      return toast("Already signed today!", true);
-    }
-
-    const res = await grantCardToUser(env, uid, item.card.id, 0);
-    await toast(res.status === "upgraded" ? `⚡ ${item.card.name} upgraded +${res.newUpg}!` : `✅ Signed ${item.card.name}!`);
-    const d = await buildDailyView(env, uid);
-    return swapMedia(`/img/clubshop?v=daily&user=${encodeURIComponent(uid)}&t=${Date.now()}`, d.cap, d.kb);
-  }
 
   // --- TRANSFER MARKET ---
   if (act === "mkt") {
@@ -646,8 +662,11 @@ export async function handleClubShopCallback(env, origin, cb) {
     if (listing.seller_id === uid) return toast("You can't buy your own listing! Use My Listings to cancel.", true);
     if ((buyer.coins || 0) < listing.price) return toast(`Need ${listing.price} Pitch Coins! You have ${buyer.coins || 0} 🪙`, true);
 
-    const dup = await env.DB.prepare("SELECT uid, upgrade FROM club_cards WHERE user_id = ? AND card_id = ? AND xi_slot >= 0").bind(uid, listing.card_id).first();
-    if (dup && dup.upgrade >= 5) return toast("You already have this player maxed (+5)!", true);
+        const buyCard = getCardById(listing.card_id, listing.upgrade || 0);
+    const dup = await findOwnedByName(env, uid, buyCard.name);
+    if (dup && (dup.card.ovr >= 99 || dup.upgrade >= 5)) {
+      return toast(`You already own a 99 OVR / maxed ${buyCard.name}!`, true);
+    }
 
     const del = await env.DB.prepare("DELETE FROM club_market WHERE id = ?").bind(lid).run();
     if (!del.meta?.changes) return toast("Someone else just bought this player!", true);
@@ -786,6 +805,12 @@ export async function handleClubShopCallback(env, origin, cb) {
         await env.DB.prepare("DELETE FROM club_trades WHERE id = ?").bind(tid).run();
         return toast("One of the players is no longer on the tradeable bench!", true);
       }
+            const cardFromObj = getCardById(cFrom.card_id, cFrom.upgrade || 0);
+      const cardToObj = getCardById(cTo.card_id, cTo.upgrade || 0);
+      const blkTo = await findOwnedByName(env, tr.to_id, cardFromObj.name);
+      const blkFrom = await findOwnedByName(env, tr.from_id, cardToObj.name);
+      if (blkTo && (blkTo.card.ovr >= 99 || blkTo.upgrade >= 5)) return toast(`${tr.to_name} already owns a maxed 99 ${cardFromObj.name}!`, true);
+      if (blkFrom && (blkFrom.card.ovr >= 99 || blkFrom.upgrade >= 5)) return toast(`${tr.from_name} already owns a maxed 99 ${cardToObj.name}!`, true);
 
       if (tr.coins > 0) {
         const pay = await env.DB.prepare("UPDATE club_users SET coins = coins - ? WHERE user_id = ? AND coins >= ?").bind(tr.coins, tr.from_id, tr.coins).run();
