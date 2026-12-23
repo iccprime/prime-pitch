@@ -13,7 +13,7 @@ import { CLUB_TOUR_SQLS, showClubTour, handleClubTourCallback, renderClubTourSvg
 import { CLUB_EVO_SQLS, showClubEvo, handleClubEvoCallback, renderClubEvoSvg } from "./club_evo.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
-const MAINTENANCE = true;
+const MAINTENANCE = false;
 const ADMIN_ID = "8831430700";
 const BOT_USERNAME = "primepitch_bot";
 const BOT_CMDS = new Set([
