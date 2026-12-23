@@ -1,6 +1,7 @@
 import { esc, tg, cardPngUrl, sendCardPhoto } from "./data.js";
 import { fetchPlayerPhoto } from "./hilo.js";
 import { CLUB_POOL, RARITY_META, getCardById, pickRandomCard, unpackCard } from "./club_pool.js";
+import { trackScoutOrArenaQuest } from "./club_quests.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SCOUT_MS = 60 * 60 * 1000;
@@ -170,7 +171,12 @@ export async function runScout(env, origin, chatId, userId, firstName, replyToId
   const prev = await env.DB.prepare("SELECT msg_id FROM club_scouts WHERE user_id = ?").bind(userId).first();
   if (prev?.msg_id) await delMsg(env, chatId, prev.msg_id);
 
-  const card = pickRandomCard();
+    const scoutPool = CLUB_POOL.map((row) => unpackCard(row, 0)).filter((c) => c.ovr <= 89);
+  const rRoll = Math.random();
+  const band = rRoll < 0.08 ? [82, 89] : rRoll < 0.38 ? [75, 81] : [0, 74];
+  const bucket = scoutPool.filter((c) => c.ovr >= band[0] && c.ovr <= band[1]);
+  const card = (bucket.length ? bucket : scoutPool)[Math.floor(Math.random() * (bucket.length ? bucket.length : scoutPool.length))];
+  try { await trackScoutOrArenaQuest(env, userId, 1); } catch {}
   const rm = RARITY_META[card.rarity];
   await env.DB.prepare("UPDATE club_users SET last_scout = ? WHERE user_id = ?").bind(now, userId).run();
 
@@ -262,11 +268,17 @@ export async function autoSetXi(env, chatId, userId, firstName) {
   await ensureClubUser(env, userId, firstName);
   const cards = await getUserCards(env, userId);
   const sorted = [...cards].sort((a, b) => b.card.ovr - a.card.ovr);
-  const picked = [];
+    const picked = [];
+  const pickedNames = new Set();
   const take = (fn, n) => {
     for (const c of sorted) {
       if (picked.length >= 11 || n <= 0) break;
-      if (!picked.includes(c) && fn(c)) { picked.push(c); n--; }
+      const nm = c.card.name.trim().toLowerCase();
+      if (!picked.includes(c) && !pickedNames.has(nm) && fn(c)) {
+        picked.push(c);
+        pickedNames.add(nm);
+        n--;
+      }
     }
   };
   take((c) => c.card.role === "WK", 1);
