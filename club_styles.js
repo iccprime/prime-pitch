@@ -281,7 +281,7 @@ function shortLastName(name) {
 }
 
 // =========================================================================
-// 5. SINGLE CARD OVERHAUL 2.0 SVG (560 x 760 Ultimate Team Shield)
+// 5. SINGLE CARD OVERHAUL 2.1 SVG (560 x 760 Full-Bleed Collector Card)
 // =========================================================================
 export function renderCard2Svg(card, photoUri = null, opts = {}) {
   const isEvo = Boolean(opts.isEvo);
@@ -290,94 +290,97 @@ export function renderCard2Svg(card, photoUri = null, opts = {}) {
   const styles = getCardPlayStyles(card);
   const FONT = "system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
-  // Shield path inside 560x760
-  const shieldPath = "M 102 44 L 458 44 L 516 102 L 516 558 C 516 632 415 692 280 726 C 145 692 44 632 44 558 L 44 102 Z";
-  const innerPath  = "M 109 54 L 451 54 L 505 108 L 505 552 C 505 620 408 678 280 712 C 152 678 55 620 55 552 L 55 108 Z";
+  // Sleek chamfered collector card frame (no clunky bottom point, zero clipping)
+  const outerFrame = "M 64 32 L 496 32 L 528 64 L 528 696 L 496 728 L 64 728 L 32 696 L 32 64 Z";
+  const innerFrame = "M 70 40 L 490 40 L 520 70 L 520 690 L 490 720 L 70 720 L 40 690 L 40 70 Z";
 
   const nameUpper = String(card.name || "PLAYER").toUpperCase();
-  const nameSize = nameUpper.length > 17 ? 24 : nameUpper.length > 13 ? 29 : 34;
+  const nameSize = nameUpper.length > 18 ? 24 : nameUpper.length > 14 ? 29 : 35;
 
-  // Upgrade pips (up to 5 golden stars/diamonds)
+  // Upgrade stars
   let pips = "";
   if (upg > 0) {
     const cnt = Math.min(5, upg);
-    const startX = 114 - ((cnt - 1) * 16) / 2;
     for (let i = 0; i < cnt; i++) {
-      const cx = startX + i * 16;
-      pips += `<polygon points="${cx},202 ${cx + 5},208 ${cx},214 ${cx - 5},208" fill="#FDE047" stroke="#78350F" stroke-width="1"/>`;
+      const cx = 74 + i * 16;
+      pips += `<polygon points="${cx},206 ${cx + 5},212 ${cx},218 ${cx - 5},212" fill="#FDE047"/>`;
     }
   }
 
-  // Holographic prism streaks for 98-99 GOATs
+  // Geometric foil pattern (gives depth behind both portraits and monograms)
+  const foilMesh = `
+    <g opacity="0.14" stroke="${t.border1}" stroke-width="1">
+      <line x1="40" y1="140" x2="520" y2="40"/>
+      <line x1="40" y1="260" x2="520" y2="160"/>
+      <line x1="40" y1="380" x2="520" y2="280"/>
+      <polygon points="280,95 430,245 280,395 130,245" fill="none" stroke-width="1.5"/>
+    </g>`;
+
   const holoLayer = t.holo ? `
-    <g opacity="0.22">
-      <polygon points="44,180 260,44 330,44 44,250" fill="url(#holoGrad)"/>
-      <polygon points="180,720 516,360 516,440 260,720" fill="url(#holoGrad)"/>
-      <line x1="80" y1="60" x2="480" y2="520" stroke="#FEF08A" stroke-width="1.5" opacity="0.45"/>
+    <g opacity="0.26">
+      <polygon points="40,180 280,40 360,40 40,260" fill="url(#holoGrad)"/>
+      <polygon points="180,720 520,380 520,460 260,720" fill="url(#holoGrad)"/>
     </g>` : "";
 
-  // Portrait or crisp Monogram fallback
+  // Full-bleed edge-to-edge portrait OR layered geometric crest for no-photo cards
   const portraitBlock = photoUri
-    ? `<image href="${photoUri}" x="96" y="66" width="404" height="410" preserveAspectRatio="xMidYMin slice"/>`
+    ? `<image href="${photoUri}" x="40" y="40" width="480" height="475" preserveAspectRatio="xMidYMin slice"/>`
     : `<g>
-        <circle cx="295" cy="245" r="102" fill="${t.bg2}" stroke="${t.border1}" stroke-width="3" opacity="0.85"/>
-        <text x="295" y="275" text-anchor="middle" font-family="${FONT}" font-size="84" font-weight="900" fill="${t.accent}" opacity="0.9">${esc(initialsOf(card.name))}</text>
+        <circle cx="280" cy="255" r="138" fill="${t.glow}" opacity="0.14"/>
+        <polygon points="280,126 392,255 280,384 168,255" fill="${t.bg1}" fill-opacity="0.72" stroke="${t.border1}" stroke-opacity="0.55" stroke-width="2"/>
+        <polygon points="280,144 374,255 280,366 186,255" fill="none" stroke="${t.accent}" stroke-opacity="0.3" stroke-width="1.2"/>
+        <text x="280" y="286" text-anchor="middle" font-family="${FONT}" font-size="94" font-weight="900" letter-spacing="4" fill="${t.accent}" opacity="0.92">${esc(initialsOf(card.name))}</text>
       </g>`;
 
-  // Stat bars
-  const statTile = (label, val, x) => {
-    const pct = Math.max(12, Math.min(100, Number(val || 0)));
-    const barW = Math.round((pct / 100) * 102);
+  // Clean borderless stat column
+  const statCol = (label, val, cx) => {
+    const pct = Math.max(10, Math.min(100, Number(val || 0)));
+    const barW = Math.round((pct / 100) * 108);
     const barCol = val >= 90 ? "#FDE047" : val >= 80 ? "#34D399" : val >= 70 ? "#38BDF8" : "#94A3B8";
     return `
-      <rect x="${x}" y="514" width="126" height="84" rx="12" fill="#06080E" fill-opacity="0.84" stroke="${t.border2}" stroke-opacity="0.55" stroke-width="1.2"/>
-      <text x="${x + 63}" y="536" text-anchor="middle" font-family="${FONT}" font-size="12" font-weight="800" letter-spacing="2" fill="#94A3B8">${label}</text>
-      <text x="${x + 63}" y="574" text-anchor="middle" font-family="${FONT}" font-size="34" font-weight="900" fill="${t.text}">${val}</text>
-      <rect x="${x + 12}" y="584" width="102" height="5" rx="2.5" fill="#1E293B"/>
-      <rect x="${x + 12}" y="584" width="${barW}" height="5" rx="2.5" fill="${barCol}"/>
+      <text x="${cx}" y="544" text-anchor="middle" font-family="${FONT}" font-size="12" font-weight="800" letter-spacing="2.2" fill="#94A3B8">${label}</text>
+      <text x="${cx}" y="586" text-anchor="middle" font-family="${FONT}" font-size="40" font-weight="900" fill="#FFFFFF">${val}</text>
+      <rect x="${cx - 54}" y="598" width="108" height="4" rx="2" fill="#1E293B"/>
+      <rect x="${cx - 54}" y="598" width="${barW}" height="4" rx="2" fill="${barCol}"/>
     `;
   };
 
-  // PlayStyles strip at bottom of shield
-  let psStrip = "";
+  // PlayStyles bar (only shown when player has PlayStyles; clean edition bar otherwise)
+  let bottomStrip = "";
   if (styles.length === 1) {
     const p = styles[0];
-    psStrip = `
-      <rect x="135" y="612" width="290" height="44" rx="22" fill="${p.bg}" stroke="${p.border}" stroke-width="1.8"/>
-      ${psVectorIcon(p.id, 152, 623, 22, p.color)}
-      <text x="184" y="639" font-family="${FONT}" font-size="14" font-weight="900" letter-spacing="1" fill="${p.color}">${esc(p.short)}${p.suffix}</text>
-      <text x="408" y="638" text-anchor="end" font-family="${FONT}" font-size="11" font-weight="800" fill="${p.border}">${esc(p.tierName.toUpperCase())}</text>
+    bottomStrip = `
+      <rect x="96" y="624" width="368" height="42" rx="10" fill="${p.bg}" stroke="${p.border}" stroke-width="1.5"/>
+      ${psVectorIcon(p.id, 114, 634, 22, p.color)}
+      <text x="148" y="650" font-family="${FONT}" font-size="14" font-weight="900" letter-spacing="1.2" fill="${p.color}">${esc(p.short)}${p.suffix}</text>
+      <text x="446" y="649" text-anchor="end" font-family="${FONT}" font-size="11" font-weight="800" letter-spacing="1" fill="${p.border}">${esc(p.tierName.toUpperCase())}</text>
     `;
   } else if (styles.length >= 2) {
     const pill = (p, x) => `
-      <rect x="${x}" y="612" width="194" height="44" rx="22" fill="${p.bg}" stroke="${p.border}" stroke-width="1.8"/>
-      ${psVectorIcon(p.id, x + 12, 623, 21, p.color)}
-      <text x="${x + 40}" y="639" font-family="${FONT}" font-size="12.5" font-weight="900" letter-spacing="0.6" fill="${p.color}">${esc(p.short)}${p.suffix}</text>
+      <rect x="${x}" y="624" width="206" height="42" rx="10" fill="${p.bg}" stroke="${p.border}" stroke-width="1.5"/>
+      ${psVectorIcon(p.id, x + 12, 634, 20, p.color)}
+      <text x="${x + 40}" y="650" font-family="${FONT}" font-size="12.5" font-weight="900" letter-spacing="0.6" fill="${p.color}">${esc(p.short)}${p.suffix}</text>
     `;
-    psStrip = pill(styles[0], 80) + pill(styles[1], 286);
+    bottomStrip = pill(styles[0], 68) + pill(styles[1], 286);
   } else {
-    psStrip = `
-      <rect x="175" y="618" width="210" height="32" rx="16" fill="#06080E" fill-opacity="0.72" stroke="${t.border2}" stroke-opacity="0.5"/>
-      <text x="280" y="639" text-anchor="middle" font-family="${FONT}" font-size="12" font-weight="800" letter-spacing="2" fill="${t.accent}">${esc(t.label)} CARD</text>
+    const edLabel = String(card.edition || t.label).trim().toUpperCase().slice(0, 22);
+    bottomStrip = `
+      <line x1="120" y1="644" x2="210" y2="644" stroke="${t.border2}" stroke-opacity="0.5" stroke-width="1.2"/>
+      <text x="280" y="649" text-anchor="middle" font-family="${FONT}" font-size="12" font-weight="800" letter-spacing="2.5" fill="${t.accent}">${esc(edLabel)}</text>
+      <line x1="350" y1="644" x2="440" y2="644" stroke="${t.border2}" stroke-opacity="0.5" stroke-width="1.2"/>
     `;
   }
 
-  const edText = String(card.edition || "").trim().toUpperCase().slice(0, 14);
-  const edBadge = edText ? `
-    <rect x="352" y="102" width="136" height="24" rx="12" fill="#06080E" fill-opacity="0.86" stroke="${t.accent}" stroke-opacity="0.7" stroke-width="1"/>
-    <text x="420" y="118" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="800" letter-spacing="1.2" fill="${t.accent}">${esc(edText)}</text>
-  ` : "";
-
   return `<svg xmlns="http://www.w3.org/2000/svg" width="560" height="760" viewBox="0 0 560 760">
   <defs>
-    <radialGradient id="stageBg" cx="50%" cy="38%" r="70%">
+    <radialGradient id="stageBg" cx="50%" cy="35%" r="75%">
       <stop offset="0%" stop-color="${t.bg2}"/>
-      <stop offset="60%" stop-color="#070A12"/>
+      <stop offset="65%" stop-color="#070A12"/>
       <stop offset="100%" stop-color="#030509"/>
     </radialGradient>
-    <linearGradient id="shieldBg" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="cardBg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="${t.bg1}"/>
-      <stop offset="48%" stop-color="${t.bg2}"/>
+      <stop offset="50%" stop-color="${t.bg2}"/>
       <stop offset="100%" stop-color="${t.bg3}"/>
     </linearGradient>
     <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -385,10 +388,16 @@ export function renderCard2Svg(card, photoUri = null, opts = {}) {
       <stop offset="50%" stop-color="${t.border2}"/>
       <stop offset="100%" stop-color="${t.border1}"/>
     </linearGradient>
-    <linearGradient id="fadeBottom" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="${t.bg3}" stop-opacity="0"/>
-      <stop offset="55%" stop-color="${t.bg3}" stop-opacity="0.86"/>
-      <stop offset="100%" stop-color="${t.bg3}" stop-opacity="0.98"/>
+    <linearGradient id="leftScrim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#05080F" stop-opacity="0.90"/>
+      <stop offset="42%" stop-color="#05080F" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#05080F" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bottomScrim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#060911" stop-opacity="0"/>
+      <stop offset="40%" stop-color="#060911" stop-opacity="0.72"/>
+      <stop offset="68%" stop-color="#060911" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#060911" stop-opacity="1"/>
     </linearGradient>
     <linearGradient id="holoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#FEF08A"/>
@@ -396,55 +405,56 @@ export function renderCard2Svg(card, photoUri = null, opts = {}) {
       <stop offset="70%" stop-color="#F472B6"/>
       <stop offset="100%" stop-color="#FDE047"/>
     </linearGradient>
-    <clipPath id="shieldClip"><path d="${innerPath}"/></clipPath>
+    <clipPath id="cardClip"><path d="${innerFrame}"/></clipPath>
   </defs>
 
-  <!-- Atmospheric Stage -->
+  <!-- Stage -->
   <rect width="560" height="760" fill="url(#stageBg)"/>
-  <circle cx="280" cy="310" r="250" fill="${t.glow}" opacity="0.14"/>
 
-  <!-- Outer Shield Glow & Metallic Rim -->
-  <path d="${shieldPath}" fill="url(#shieldBg)" stroke="url(#borderGrad)" stroke-width="6"/>
-  <path d="${innerPath}" fill="none" stroke="${t.border1}" stroke-opacity="0.35" stroke-width="1.5"/>
+  <!-- Metallic Outer Frame -->
+  <path d="${outerFrame}" fill="url(#cardBg)" stroke="url(#borderGrad)" stroke-width="5"/>
 
-  <!-- Clipped Interior -->
-  <g clip-path="url(#shieldClip)">
+  <!-- Clipped Full-Bleed Interior -->
+  <g clip-path="url(#cardClip)">
+    ${foilMesh}
     ${portraitBlock}
     ${holoLayer}
-    <rect x="40" y="310" width="480" height="420" fill="url(#fadeBottom)"/>
+    <!-- Smooth Scrims for 100% Text Contrast (No Wireframe Boxes) -->
+    <rect x="40" y="40" width="210" height="320" fill="url(#leftScrim)"/>
+    <rect x="40" y="310" width="480" height="410" fill="url(#bottomScrim)"/>
   </g>
 
-  <!-- Top Center Crown for Icon / Legend / GOAT -->
-  ${t.crown ? crownSvg(262, 62, 36, t.accent) : ""}
+  <!-- Subtle Inner Hairline -->
+  <path d="${innerFrame}" fill="none" stroke="${t.border1}" stroke-opacity="0.32" stroke-width="1.2"/>
 
-  <!-- Dark Frosted OVR Pill (100% Contrast Over Bright Photos) -->
-  <rect x="66" y="72" width="96" height="${upg > 0 ? 152 : 132}" rx="18" fill="${t.pillBg}" fill-opacity="0.90" stroke="${t.border1}" stroke-opacity="0.75" stroke-width="1.6"/>
-  <text x="114" y="132" text-anchor="middle" font-family="${FONT}" font-size="56" font-weight="900" fill="${t.accent}">${card.ovr}</text>
-  <line x1="84" y1="144" x2="144" y2="144" stroke="${t.border2}" stroke-opacity="0.6" stroke-width="1.5"/>
-    <text x="114" y="169" text-anchor="middle" font-family="${FONT}" font-size="18" font-weight="900" letter-spacing="1.5" fill="${t.text}">${esc(card.role)}</text>
-  <text x="114" y="191" text-anchor="middle" font-family="${FONT}" font-size="13" font-weight="800" letter-spacing="1.5" fill="#CBD5E1">${esc(String(card.nat || "INT").toUpperCase())}</text>
+  <!-- Top-Left Clean Typography (OVR / ROLE / NAT) -->
+  <text x="68" y="122" font-family="${FONT}" font-size="68" font-weight="900" fill="${t.accent}">${card.ovr}</text>
+  <rect x="68" y="134" width="64" height="3" rx="1.5" fill="url(#borderGrad)"/>
+  <text x="68" y="164" font-family="${FONT}" font-size="20" font-weight="900" letter-spacing="2" fill="#FFFFFF">${esc(card.role)}</text>
+  <text x="68" y="188" font-family="${FONT}" font-size="14" font-weight="800" letter-spacing="2" fill="#CBD5E1">${esc(String(card.nat || "INT").toUpperCase())}</text>
   ${pips}
 
-  <!-- Top-Right Tier & Edition Badges -->
-  <rect x="364" y="72" width="124" height="24" rx="12" fill="${t.pillBg}" fill-opacity="0.90" stroke="${t.border1}" stroke-opacity="0.8" stroke-width="1.2"/>
-  <text x="426" y="88" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="900" letter-spacing="1.8" fill="${t.border1}">${esc(t.label)}</text>
-  ${edBadge}
+  <!-- Top-Right Sleek Tier Tag -->
+  <rect x="382" y="60" width="114" height="26" rx="6" fill="#060911" fill-opacity="0.82" stroke="${t.border1}" stroke-opacity="0.7" stroke-width="1.2"/>
+  <text x="439" y="77" text-anchor="middle" font-family="${FONT}" font-size="11.5" font-weight="900" letter-spacing="2" fill="${t.border1}">${esc(t.label)}</text>
+  ${t.crown ? crownSvg(421, 94, 36, t.accent) : ""}
 
-  <!-- Nameplate Banner -->
-  <line x1="88" y1="452" x2="472" y2="452" stroke="url(#borderGrad)" stroke-width="2" opacity="0.85"/>
-  <text x="280" y="492" text-anchor="middle" font-family="${FONT}" font-size="${nameSize}" font-weight="900" letter-spacing="1.5" fill="#FFFFFF">${esc(nameUpper)}</text>
-  <line x1="160" y1="504" x2="400" y2="504" stroke="${t.border2}" stroke-opacity="0.55" stroke-width="1.2"/>
+  <!-- Nameplate -->
+  <text x="280" y="492" text-anchor="middle" font-family="${FONT}" font-size="${nameSize}" font-weight="900" letter-spacing="2" fill="#FFFFFF">${esc(nameUpper)}</text>
+  <rect x="110" y="508" width="340" height="2" fill="url(#borderGrad)" opacity="0.85"/>
 
-  <!-- 3 Stat Tiles -->
-  ${statTile("BAT", card.bat, 74)}
-  ${statTile("BWL", card.bwl, 217)}
-  ${statTile("CLT", card.clutch, 360)}
+  <!-- Clean 3-Column Stats (Dividers instead of clunky boxes) -->
+  ${statCol("BAT", card.bat, 126)}
+  <line x1="203" y1="532" x2="203" y2="602" stroke="#334155" stroke-width="1.2"/>
+  ${statCol("BWL", card.bwl, 280)}
+  <line x1="357" y1="532" x2="357" y2="602" stroke="#334155" stroke-width="1.2"/>
+  ${statCol("CLT", card.clutch, 434)}
 
-  <!-- PlayStyles Bar -->
-  ${psStrip}
+  <!-- PlayStyles or Edition Bar -->
+  ${bottomStrip}
 
-  <!-- Footer Watermark -->
-  <text x="280" y="692" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="800" letter-spacing="3" fill="${t.accent}" opacity="0.72">PRIME PITCH · 2.0</text>
+  <!-- Clean Footer (Zero Clipping) -->
+  <text x="280" y="700" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="800" letter-spacing="4" fill="#64748B">PRIME PITCH</text>
 </svg>`;
 }
 
