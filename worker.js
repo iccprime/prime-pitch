@@ -588,16 +588,15 @@ export default {
       const svg = await renderClubEvoSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
           }
-          if (url.pathname === "/img/clubforge") {
+              if (url.pathname === "/img/clubforge") {
       const svg = await renderClubForgeSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
-
-                if (url.pathname === "/img/clubhq") {
+    }
+    if (url.pathname === "/img/clubhq") {
       const svg = await renderClubHqSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
-                }
-      
-          }
+    }
+
          if (url.pathname === "/img/profile") {
         const svg = await renderProfileCardSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
         return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
