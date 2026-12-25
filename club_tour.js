@@ -940,43 +940,66 @@ function buildLiveView(uid, m) {
   if (m.phase === "follow_on") {
     const lead = getTestLead(m, "user");
     return {
-      cap: `🔥 <b>FOLLOW-ON AVAILABLE!</b>\n<b>${esc(m.userClub)}</b> hold a commanding <b>${lead}-run lead</b> on Day ${m.day}!\n\n<i>Force ${esc(m.aiName)} to bat again, or bat 3rd to rest your bowlers?</i>`,
+      cap:
+        `🔥 <b>FOLLOW-ON AVAILABLE!</b>\n\n` +
+        `<b>${esc(m.userClub)}</b> hold a commanding <b>${lead}-run lead</b> on Day ${m.day}.\n\n` +
+        `<i>Enforce the Follow-On or bat 3rd to rest your bowlers?</i>`,
       kb: {
         inline_keyboard: [
-          [{ text: "🔥 Enforce Follow-On (Bowl Again)", callback_data: `tr:foll:${uid}:1` }],
-          [{ text: "🏏 Bat 3rd Innings (Rest Bowlers)", callback_data: `tr:foll:${uid}:0` }]
+          [{ text: "🔥 Enforce Follow-On", callback_data: `tr:foll:${uid}:1` }],
+          [{ text: "🏏 Bat 3rd Innings", callback_data: `tr:foll:${uid}:0` }]
         ]
       }
     };
   }
-  const inn = m.innings[m.innIdx], userBatting = inn.batSide === "user";
+
+  const inn = m.innings[m.innIdx];
+  const userBatting = inn.batSide === "user";
   const bowlSquad = userBatting ? m.aiXi : m.userXi;
-  const striker = inn.batCard[inn.striker], nonStriker = inn.batCard[inn.nonStriker];
+  const striker = inn.batCard[inn.striker];
+  const nonStriker = inn.batCard[inn.nonStriker];
   const conf = getBatterConfidence(striker.b);
   const curBIdx = inn.curBowler >= 0 ? inn.curBowler : chooseAiBowler(m, inn, inn.bowlSide);
   const curBowler = inn.bowlCard[curBIdx];
-  const crr = inn.balls > 0 ? ((inn.runs / inn.balls) * 6).toFixed(2) : "0.00";
 
-  let statusStr = `📊 CRR <code>${crr}</code> · Ball Age: ${inn.ballAge} ov${m.dlsApplied ? " · DLS" : ""}`;
+  const crr = inn.balls > 0 ? ((inn.runs / inn.balls) * 6).toFixed(2) : "0.00";
+  let statusStr = "";
   if (m.fmt === "test") {
     const sess = m.dayBalls < 180 ? "Morning" : (m.dayBalls < 360 ? "Afternoon" : "Evening");
     const lead = getTestLead(m, inn.batSide);
-    const leadTxt = inn.target ? `Need <b>${Math.max(0, inn.target - inn.runs)}</b> to win` : (m.innIdx === 0 ? "1st Innings" : (lead >= 0 ? `Lead by <b>${lead}</b>` : `Trail by <b>${-lead}</b>`));
-    statusStr = `📅 <b>Day ${m.day} · ${sess}</b> (${fmtOvers(m.dayBalls)}/90 ov) · ${leadTxt}`;
+    const leadTxt = inn.target
+      ? `Need <b>${Math.max(0, inn.target - inn.runs)}</b> to win`
+      : (m.innIdx === 0 ? "1st Innings" : (lead >= 0 ? `Lead by <b>${lead}</b>` : `Trail by <b>${-lead}</b>`));
+    statusStr = `📅 <b>Day ${m.day} · ${sess}</b>  (${fmtOvers(m.dayBalls)}/90 ov)  ·  ${leadTxt}`;
   } else if (inn.target !== null) {
-    const need = Math.max(0, inn.target - inn.runs), remB = Math.max(1, inn.maxOvers * 6 - inn.balls);
-    statusStr = `🎯 Need <b>${need}</b> off <b>${remB}</b> balls (RRR <code>${((need / remB) * 6).toFixed(2)}</code>${m.dlsApplied ? " · DLS" : ""})`;
+    const need = Math.max(0, inn.target - inn.runs);
+    const remB = Math.max(1, inn.maxOvers * 6 - inn.balls);
+    const rrr = ((need / remB) * 6).toFixed(2);
+    statusStr = `🎯 Need <b>${need}</b> off <b>${remB}b</b>  ·  RRR <code>${rrr}</code>${m.dlsApplied ? " (DLS)" : ""}`;
+  } else {
+    statusStr = `📊 CRR <code>${crr}</code>  ·  Ball Age: <code>${inn.ballAge} ov</code>${m.dlsApplied ? " (DLS)" : ""}`;
   }
 
+  const lastLog = m.log.slice(0, 2).map((l) => `• ${esc(l)}`).join("\n");
+  const pauseNote = m.pauseReason ? `\n⚡ <b>${esc(m.pauseReason)}</b>\n` : "";
+
   const rows = [];
+
   if (userBatting) {
     const AGG_NAMES = ["🧱 Survive", "🛡️ Solid", "⚖️ Bal", "⚡ Attack", "🔥 Launch"];
-    rows.push([0, 1, 2].map((i) => ({ text: `${m.batAgg === i ? "✅ " : ""}${AGG_NAMES[i]}`, callback_data: `tr:agg:${uid}:${i}` })));
-    rows.push([3, 4].map((i) => ({ text: `${m.batAgg === i ? "✅ " : ""}${AGG_NAMES[i]}`, callback_data: `tr:agg:${uid}:${i}` })));
     rows.push([
-      { text: "▶️ Play 1 Ov", callback_data: `tr:play:${uid}:1` },
-      { text: "⏩ Play 5 Ov", callback_data: `tr:play:${uid}:5` },
-      { text: m.fmt === "test" ? "⏭️ Full Session" : "⏭️ Next Phase", callback_data: `tr:play:${uid}:99` }
+      { text: `${m.batAgg === 0 ? "✅ " : ""}${AGG_NAMES[0]}`, callback_data: `tr:agg:${uid}:0` },
+      { text: `${m.batAgg === 1 ? "✅ " : ""}${AGG_NAMES[1]}`, callback_data: `tr:agg:${uid}:1` },
+      { text: `${m.batAgg === 2 ? "✅ " : ""}${AGG_NAMES[2]}`, callback_data: `tr:agg:${uid}:2` }
+    ]);
+    rows.push([
+      { text: `${m.batAgg === 3 ? "✅ " : ""}${AGG_NAMES[3]}`, callback_data: `tr:agg:${uid}:3` },
+      { text: `${m.batAgg === 4 ? "✅ " : ""}${AGG_NAMES[4]}`, callback_data: `tr:agg:${uid}:4` }
+    ]);
+    rows.push([
+      { text: "▶️ 1 Over", callback_data: `tr:play:${uid}:1` },
+      { text: "⏩ 5 Overs", callback_data: `tr:play:${uid}:5` },
+      { text: m.fmt === "test" ? "⏭️ Session" : "⏭️ Phase", callback_data: `tr:play:${uid}:99` }
     ]);
     if (m.fmt === "test" && m.innIdx < 3 && (inn.balls >= 60 || inn.runs >= 100)) {
       rows.push([{ text: "📣 Declare Innings", callback_data: `tr:decl:${uid}` }]);
@@ -984,30 +1007,53 @@ function buildLiveView(uid, m) {
   } else {
     const elig = getEligibleBowlers(m, inn, "user");
     if (m.selBowler < 0 || !elig.includes(m.selBowler)) m.selBowler = elig[0] ?? 0;
-    const top = elig.slice(0, 4);
-    if (top.length) rows.push(top.slice(0, 2).map((bi) => ({ text: `${m.selBowler === bi ? "🔥 " : ""}${shortName(bowlSquad[bi].name)} (${inn.bowlCard[bi].stamina}%)`, callback_data: `tr:bwl:${uid}:${bi}` })));
-    if (top.length > 2) rows.push(top.slice(2, 4).map((bi) => ({ text: `${m.selBowler === bi ? "🔥 " : ""}${shortName(bowlSquad[bi].name)} (${inn.bowlCard[bi].stamina}%)`, callback_data: `tr:bwl:${uid}:${bi}` })));
-    const FLD = ["🦅 Attack", "⚖️ Ring", "🛡️ Spread"], PLN = ["🎯 Channel", "⚡ Yorker", "🔥 Short", "🌪️ Spin/Slow"];
+
+    const topBowlers = elig.slice(0, 4);
+    const bRow1 = topBowlers.slice(0, 2).map((bi) => ({
+      text: `${m.selBowler === bi ? "🔥 " : ""}${shortName(bowlSquad[bi].name)} (${inn.bowlCard[bi].stamina}%)`,
+      callback_data: `tr:bwl:${uid}:${bi}`
+    }));
+    const bRow2 = topBowlers.slice(2, 4).map((bi) => ({
+      text: `${m.selBowler === bi ? "🔥 " : ""}${shortName(bowlSquad[bi].name)} (${inn.bowlCard[bi].stamina}%)`,
+      callback_data: `tr:bwl:${uid}:${bi}`
+    }));
+    if (bRow1.length) rows.push(bRow1);
+    if (bRow2.length) rows.push(bRow2);
+
+    const FLD = ["🦅 Attack", "⚖️ Ring", "🛡️ Spread"];
+    const PLN = ["🎯 Channel", "⚡ Yorker", "🔥 Short", "🌪️ Spin"];
     rows.push([
       { text: `Field: ${FLD[m.bowlField]}`, callback_data: `tr:fld:${uid}:${(m.bowlField + 1) % 3}` },
       { text: `Plan: ${PLN[m.bowlPlan]}`, callback_data: `tr:pln:${uid}:${(m.bowlPlan + 1) % 4}` }
     ]);
     rows.push([
-      { text: "▶️ Bowl 1 Ov", callback_data: `tr:play:${uid}:1` },
-      { text: "⏩ Bowl 5 Ov", callback_data: `tr:play:${uid}:5` },
-      { text: m.fmt === "test" ? "⏭️ Full Session" : "⏭️ Next Phase", callback_data: `tr:play:${uid}:99` }
+      { text: "▶️ 1 Over", callback_data: `tr:play:${uid}:1` },
+      { text: "⏩ 5 Overs", callback_data: `tr:play:${uid}:5` },
+      { text: m.fmt === "test" ? "⏭️ Session" : "⏭️ Phase", callback_data: `tr:play:${uid}:99` }
     ]);
-    if (m.fmt === "test" && inn.ballAge >= 80) rows.push([{ text: "🔴 Take 2nd New Ball (Fresh Swing!)", callback_data: `tr:nb:${uid}` }]);
+    if (m.fmt === "test" && inn.ballAge >= 80) {
+      rows.push([{ text: "🔴 Take 2nd New Ball", callback_data: `tr:nb:${uid}` }]);
+    }
   }
-  rows.push([{ text: "📊 Scorecard", callback_data: `tr:sc:${uid}:${m.innIdx}` }, { text: "⏸️ Pause & Save", callback_data: `tr:pau:${uid}` }]);
 
-  const lastLog = m.log.slice(0, 2).map((l) => `• ${esc(l)}`).join("\n");
+  rows.push([
+    { text: "📊 Scorecard", callback_data: `tr:sc:${uid}:${m.innIdx}` },
+    { text: "⏸️ Pause & Save", callback_data: `tr:pau:${uid}` }
+  ]);
+
+  const batTeamName = userBatting ? m.userClub : m.aiName;
+  const bowlTeamName = userBatting ? m.aiName : m.userClub;
+  const fmtIcon = m.fmt === "t20" ? "⚡" : m.fmt === "odi" ? "🌅" : "🏏";
+
   const cap =
-    `${m.fmt === "t20" ? "⚡" : m.fmt === "odi" ? "🌅" : "🏏"} <b>${esc(userBatting ? m.userClub : m.aiName)}: ${inn.runs}/${inn.wkts}</b> (${fmtOvers(inn.balls)}${m.fmt !== "test" ? `/${inn.maxOvers}` : ""} ov) vs <b>${esc(userBatting ? m.aiName : m.userClub)}</b>\n` +
-    `${statusStr}\n` +
-    `🏏 <b>${esc(striker.name)}</b> ${striker.r}*(${striker.b}) [${conf.label}]  ·  ${esc(shortName(nonStriker.name))} ${nonStriker.r}*(${nonStriker.b})\n` +
-    `⚾ <b>${esc(curBowler.name)}</b> ${fmtOvers(curBowler.b)}-${curBowler.m}-${curBowler.r}-${curBowler.w} (${curBowler.stamina}% Stam)\n` +
-    `${m.pauseReason ? `⚡ <b>${esc(m.pauseReason)}</b>\n` : ""}${lastLog ? `<blockquote>${lastLog}</blockquote>` : ""}`;
+    `${fmtIcon} <b>${esc(batTeamName)}</b>  <code>${inn.runs}/${inn.wkts}</code>  <i>(${fmtOvers(inn.balls)}${m.fmt !== "test" ? `/${inn.maxOvers}` : ""} ov)</i>\n` +
+    `vs <b>${esc(bowlTeamName)}</b>  ·  ${statusStr}\n\n` +
+    `🏏 <b>${esc(striker.name)}</b>  <code>${striker.r}*(${striker.b})</code>  <i>[${conf.label}]</i>\n` +
+    `🏃 ${esc(shortName(nonStriker.name))}  <code>${nonStriker.r}*(${nonStriker.b})</code>  ·  P'ship <code>${inn.pRuns}(${inn.pBalls})</code>\n\n` +
+    `⚾ <b>${esc(curBowler.name)}</b>  <code>${fmtOvers(curBowler.b)}-${curBowler.m}-${curBowler.r}-${curBowler.w}</code>  ·  🔋 ${curBowler.stamina}%` +
+    `${pauseNote}` +
+    `${lastLog ? `\n\n<blockquote>${lastLog}</blockquote>` : ""}`;
+
   return { cap, kb: { inline_keyboard: rows } };
 }
 
@@ -1688,12 +1734,15 @@ export async function renderClubTourSvg(env, sp) {
     </svg>`;
   }
 
+    // --- 8. LIVE BROADCAST MATCHBOARD (1280 x 720 · MOBILE-FIRST READABILITY) ---
   const inn = m.innings[m.innIdx];
   const bowlSquad = inn.bowlSide === "user" ? m.userXi : m.aiXi;
-  const striker = inn.batCard[inn.striker], nonStriker = inn.batCard[inn.nonStriker];
+  const striker = inn.batCard[inn.striker];
+  const nonStriker = inn.batCard[inn.nonStriker];
   const conf = getBatterConfidence(striker.b);
   const curBIdx = inn.curBowler >= 0 ? inn.curBowler : chooseAiBowler(m, inn, inn.bowlSide);
-  const bowler = inn.bowlCard[curBIdx], bPlayer = bowlSquad[curBIdx];
+  const bowler = inn.bowlCard[curBIdx];
+  const bPlayer = bowlSquad[curBIdx];
 
   const [bgUri, strikerPhoto, bowlerPhoto] = await Promise.all([
     fetchGitHubAsset(selectLiveBackdropPath(m, inn)),
@@ -1701,93 +1750,124 @@ export async function renderClubTourSvg(env, sp) {
     fetchPlayerPhoto(bowler.name).catch(() => null)
   ]);
 
-  const batTeamName = (inn.batSide === "user" ? m.userClub : m.aiName).toUpperCase().slice(0, 16);
-  const bowlTeamName = (inn.bowlSide === "user" ? m.userClub : m.aiName).toUpperCase().slice(0, 16);
+  const batTeamName = (inn.batSide === "user" ? m.userClub : m.aiName).toUpperCase().slice(0, 15);
+  const bowlTeamName = (inn.bowlSide === "user" ? m.userClub : m.aiName).toUpperCase().slice(0, 15);
   const crr = inn.balls > 0 ? ((inn.runs / inn.balls) * 6).toFixed(2) : "0.00";
   const sr = striker.b > 0 ? Math.round((striker.r / striker.b) * 100) : 0;
   const bEcon = bowler.b > 0 ? ((bowler.r / bowler.b) * 6).toFixed(1) : "0.0";
   const winProb = estimateWinProb(m, inn);
 
-  let topRightMain = `CRR ${crr}`, topRightSub = `BALL AGE ${inn.ballAge} OV`;
+  let topRightMain = `CRR ${crr}`;
+  let topRightSub = `BALL AGE ${inn.ballAge} OV`;
   if (m.fmt === "test") {
-    const sess = m.dayBalls < 180 ? "SESSION 1" : (m.dayBalls < 360 ? "SESSION 2" : "SESSION 3");
+    const sess = m.dayBalls < 180 ? "SESS 1" : (m.dayBalls < 360 ? "SESS 2" : "SESS 3");
     const lead = getTestLead(m, inn.batSide);
     topRightMain = inn.target ? `NEED ${Math.max(0, inn.target - inn.runs)}` : (m.innIdx === 0 ? `DAY ${m.day} · ${sess}` : (lead >= 0 ? `LEAD BY ${lead}` : `TRAIL BY ${-lead}`));
     topRightSub = `DAY ${m.day} · ${fmtOvers(m.dayBalls)}/90 OV`;
   } else if (inn.target !== null) {
-    const need = Math.max(0, inn.target - inn.runs), remB = Math.max(1, inn.maxOvers * 6 - inn.balls);
-    topRightMain = `NEED ${need} OFF ${remB}`;
+    const need = Math.max(0, inn.target - inn.runs);
+    const remB = Math.max(1, inn.maxOvers * 6 - inn.balls);
+    topRightMain = `NEED ${need} (${remB}B)`;
     topRightSub = `RRR ${((need / remB) * 6).toFixed(2)}${m.dlsApplied ? " · DLS" : ""}`;
   }
 
+  // 6 Large Ball Orbs (high contrast for mobile screens)
   const ballsSvg = Array.from({ length: 6 }, (_, i) => {
-    const val = inn.recentBalls[i] ?? "", bx = 74 + i * 68;
+    const val = inn.recentBalls[i] ?? "";
+    const bx = 100 + i * 74;
     const fill = val === "W" ? "#DC2626" : val === "6" ? "#D97706" : val === "4" ? "#0284C7" : val ? "#1E293B" : "#0B1120";
     const stroke = val === "W" ? "#FCA5A5" : val === "6" ? "#FDE047" : val === "4" ? "#38BDF8" : "#334155";
-    return `<circle cx="${bx}" cy="616" r="24" fill="${fill}" stroke="${stroke}" stroke-width="2"/><text x="${bx}" y="623" text-anchor="middle" font-family="${FONT}" font-size="18" font-weight="900" fill="#FFFFFF">${esc(val || "·")}</text>`;
+    return `
+      <circle cx="${bx}" cy="640" r="28" fill="${fill}" stroke="${stroke}" stroke-width="2.4"/>
+      <text x="${bx}" y="649" text-anchor="middle" font-family="${FONT}" font-size="24" font-weight="900" fill="#FFFFFF">${esc(val || "·")}</text>`;
   }).join("");
 
-  const tickerText = (m.log[0] || `${batTeamName} taking guard against ${bowlTeamName}`).toUpperCase().slice(0, 62);
-  const probFillW = Math.round((460 * winProb) / 100);
+  const sDisp = striker.name.length > 15 ? shortName(striker.name) : striker.name;
+  const bDisp = bowler.name.length > 15 ? shortName(bowler.name) : bowler.name;
+  const probFillW = Math.round((644 * winProb) / 100);
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
     <defs>
-      <clipPath id="strClip"><rect x="64" y="182" width="176" height="226" rx="16"/></clipPath>
-      <clipPath id="bwlClip"><rect x="1040" y="182" width="176" height="226" rx="16"/></clipPath>
+      <clipPath id="strClip"><rect x="64" y="196" width="178" height="222" rx="16"/></clipPath>
+      <clipPath id="bwlClip"><rect x="1038" y="196" width="178" height="222" rx="16"/></clipPath>
     </defs>
+
+    <!-- Live Pitch / Weather Backdrop -->
     <rect width="1280" height="720" fill="#060911"/>
     ${bgUri ? `<image href="${bgUri}" x="0" y="0" width="1280" height="720" preserveAspectRatio="xMidYMid slice"/>` : ""}
-    <rect width="1280" height="720" fill="#04070F" fill-opacity="0.62"/>
-    <rect x="34" y="28" width="1212" height="106" rx="20" fill="#070B14" fill-opacity="0.93" stroke="#D4AF37" stroke-opacity="0.65" stroke-width="1.8"/>
-    <rect x="52" y="44" width="108" height="32" rx="10" fill="${TOUR_FORMATS[m.fmt].accent}"/>
-    <text x="106" y="66" text-anchor="middle" font-family="${FONT}" font-size="14" font-weight="900" fill="#050811">${m.fmt.toUpperCase()} LIVE</text>
-    <text x="52" y="112" font-family="${FONT}" font-size="14" font-weight="800" fill="#94A3B8">INN ${m.innIdx + 1} · ${esc(m.weather.toUpperCase())}</text>
-    <text x="188" y="68" font-family="${FONT}" font-size="15" font-weight="900" letter-spacing="1.5" fill="#94A3B8">${esc(batTeamName)}  VS  ${esc(bowlTeamName)}</text>
-    <text x="188" y="116" font-family="${FONT}" font-size="44" font-weight="900" fill="#FFFFFF">${inn.runs}/${inn.wkts}  <tspan font-size="24" fill="#38BDF8">(${fmtOvers(inn.balls)}${m.fmt !== "test" ? `/${inn.maxOvers}` : ""} OV)</tspan></text>
-    <rect x="920" y="44" width="306" height="74" rx="14" fill="#0D1424" stroke="#334155"/>
-    <text x="1073" y="78" text-anchor="middle" font-family="${FONT}" font-size="21" font-weight="900" fill="#FDE047">${esc(topRightMain)}</text>
-    <text x="1073" y="104" text-anchor="middle" font-family="${FONT}" font-size="13" font-weight="800" fill="#94A3B8">${esc(topRightSub)}</text>
-    <rect x="44" y="160" width="484" height="364" rx="22" fill="#070B14" fill-opacity="0.90" stroke="#38BDF8" stroke-opacity="0.7" stroke-width="1.8"/>
+    <rect width="1280" height="720" fill="#04070F" fill-opacity="0.54"/>
+
+    <!-- 1. TOP BROADCAST TV SCOREBUG (ZERO OVERLAPS · BIG MOBILE TYPE) -->
+    <rect x="44" y="24" width="1192" height="124" rx="22" fill="#070B14" fill-opacity="0.93" stroke="#D4AF37" stroke-opacity="0.7" stroke-width="2"/>
+    <rect x="66" y="42" width="108" height="40" rx="12" fill="${TOUR_FORMATS[m.fmt].accent}"/>
+    <text x="120" y="69" text-anchor="middle" font-family="${FONT}" font-size="20" font-weight="900" fill="#050811">${m.fmt.toUpperCase()}</text>
+    <text x="120" y="118" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="900" fill="#94A3B8">INN ${m.innIdx + 1}</text>
+
+    <line x1="194" y1="42" x2="194" y2="130" stroke="#1E293B" stroke-width="2"/>
+
+    <text x="218" y="64" font-family="${FONT}" font-size="18" font-weight="900" letter-spacing="1.4" fill="#94A3B8">${esc(batTeamName)}  VS  ${esc(bowlTeamName)}</text>
+    <text x="218" y="126" font-family="${FONT}" font-size="54" font-weight="900" fill="#FFFFFF">${inn.runs}/${inn.wkts}  <tspan font-size="28" fill="#38BDF8">(${fmtOvers(inn.balls)}${m.fmt !== "test" ? `/${inn.maxOvers}` : ""})</tspan></text>
+
+    <rect x="866" y="40" width="348" height="92" rx="16" fill="#0E1526" stroke="#334155" stroke-width="1.5"/>
+    <text x="1040" y="80" text-anchor="middle" font-family="${FONT}" font-size="27" font-weight="900" fill="#FDE047">${esc(topRightMain)}</text>
+    <text x="1040" y="114" text-anchor="middle" font-family="${FONT}" font-size="17" font-weight="800" fill="#CBD5E1">${esc(topRightSub)}</text>
+
+    <!-- 2. LEFT: STRIKER CARD -->
+    <rect x="44" y="176" width="546" height="342" rx="22" fill="#070B14" fill-opacity="0.90" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="2"/>
     <g clip-path="url(#strClip)">
-      ${strikerPhoto ? `<image href="${strikerPhoto}" x="64" y="182" width="176" height="226" preserveAspectRatio="xMidYMin slice"/>` : `<rect x="64" y="182" width="176" height="226" fill="#0F172A"/><text x="152" y="314" text-anchor="middle" font-family="${FONT}" font-size="52" font-weight="900" fill="#38BDF8">${esc(initialsOf(striker.name))}</text>`}
+      ${strikerPhoto
+        ? `<image href="${strikerPhoto}" x="64" y="196" width="178" height="222" preserveAspectRatio="xMidYMin slice"/>`
+        : `<rect x="64" y="196" width="178" height="222" fill="#0F172A"/><text x="153" y="324" text-anchor="middle" font-family="${FONT}" font-size="54" font-weight="900" fill="#38BDF8">${esc(initialsOf(striker.name))}</text>`}
     </g>
-    <text x="262" y="208" font-family="${FONT}" font-size="12" font-weight="900" letter-spacing="2" fill="#38BDF8">ON STRIKE</text>
-    <text x="262" y="248" font-family="${FONT}" font-size="${striker.name.length > 14 ? 22 : 26}" font-weight="900" fill="#FFFFFF">${esc(striker.name.toUpperCase().slice(0, 17))}</text>
-    <text x="262" y="308" font-family="${FONT}" font-size="46" font-weight="900" fill="#FDE047">${striker.r}* <tspan font-size="22" fill="#CBD5E1">(${striker.b})</tspan></text>
-    <text x="262" y="346" font-family="${FONT}" font-size="15" font-weight="800" fill="#94A3B8">4s: ${striker.f4}   ·   6s: ${striker.f6}   ·   SR: ${sr}</text>
-    <rect x="262" y="366" width="134" height="32" rx="16" fill="#0E1729" stroke="${conf.col}" stroke-width="1.4"/>
-    <text x="329" y="387" text-anchor="middle" font-family="${FONT}" font-size="12.5" font-weight="900" fill="${conf.col}">${conf.label}</text>
-    <rect x="64" y="428" width="444" height="74" rx="14" fill="#0B1120" stroke="#1E293B"/>
-    <text x="84" y="458" font-family="${FONT}" font-size="12" font-weight="800" fill="#94A3B8">NON-STRIKER</text>
-    <text x="84" y="486" font-family="${FONT}" font-size="19" font-weight="900" fill="#FFFFFF">${esc(nonStriker.name.slice(0, 18))}  <tspan fill="#38BDF8">${nonStriker.r}*(${nonStriker.b})</tspan></text>
-    <text x="488" y="476" text-anchor="end" font-family="${FONT}" font-size="15" font-weight="900" fill="#34D399">P'SHIP ${inn.pRuns}(${inn.pBalls})</text>
-    <circle cx="640" cy="340" r="50" fill="#070B14" fill-opacity="0.94" stroke="#FDE047" stroke-width="2.4"/>
-    <text x="640" y="352" text-anchor="middle" font-family="${FONT}" font-size="30" font-weight="900" fill="#FDE047">VS</text>
-    <rect x="752" y="160" width="484" height="364" rx="22" fill="#070B14" fill-opacity="0.90" stroke="#F97316" stroke-opacity="0.7" stroke-width="1.8"/>
+    <text x="262" y="222" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="1.8" fill="#38BDF8">STRIKER</text>
+    <rect x="446" y="198" width="124" height="32" rx="16" fill="#0E1729" stroke="${conf.col}" stroke-width="1.6"/>
+    <text x="508" y="220" text-anchor="middle" font-family="${FONT}" font-size="15" font-weight="900" fill="${conf.col}">${conf.label}</text>
+
+    <text x="262" y="268" font-family="${FONT}" font-size="${sDisp.length > 13 ? 25 : 29}" font-weight="900" fill="#FFFFFF">${esc(sDisp.toUpperCase())}</text>
+    <text x="262" y="346" font-family="${FONT}" font-size="60" font-weight="900" fill="#FDE047">${striker.r}* <tspan font-size="28" fill="#CBD5E1">(${striker.b})</tspan></text>
+    <text x="262" y="394" font-family="${FONT}" font-size="20" font-weight="800" fill="#CBD5E1">4s: ${striker.f4}  ·  6s: ${striker.f6}  ·  SR ${sr}</text>
+
+    <rect x="64" y="438" width="506" height="62" rx="14" fill="#0D1424" stroke="#1E293B"/>
+    <text x="84" y="476" font-family="${FONT}" font-size="20" font-weight="900" fill="#E2E8F0">${esc(shortName(nonStriker.name))}  <tspan fill="#38BDF8">${nonStriker.r}*(${nonStriker.b})</tspan></text>
+    <text x="550" y="476" text-anchor="end" font-family="${FONT}" font-size="19" font-weight="900" fill="#34D399">P'SHIP ${inn.pRuns}(${inn.pBalls})</text>
+
+    <!-- CENTER VS BADGE -->
+    <circle cx="640" cy="347" r="36" fill="#070B14" fill-opacity="0.95" stroke="#FDE047" stroke-width="2.6"/>
+    <text x="640" y="357" text-anchor="middle" font-family="${FONT}" font-size="26" font-weight="900" fill="#FDE047">VS</text>
+
+    <!-- 3. RIGHT: ACTIVE BOWLER CARD -->
+    <rect x="690" y="176" width="546" height="342" rx="22" fill="#070B14" fill-opacity="0.90" stroke="#F97316" stroke-opacity="0.75" stroke-width="2"/>
     <g clip-path="url(#bwlClip)">
-      ${bowlerPhoto ? `<image href="${bowlerPhoto}" x="1040" y="182" width="176" height="226" preserveAspectRatio="xMidYMin slice"/>` : `<rect x="1040" y="182" width="176" height="226" fill="#0F172A"/><text x="1128" y="314" text-anchor="middle" font-family="${FONT}" font-size="52" font-weight="900" fill="#FB923C">${esc(initialsOf(bowler.name))}</text>`}
+      ${bowlerPhoto
+        ? `<image href="${bowlerPhoto}" x="1038" y="196" width="178" height="222" preserveAspectRatio="xMidYMin slice"/>`
+        : `<rect x="1038" y="196" width="178" height="222" fill="#0F172A"/><text x="1127" y="324" text-anchor="middle" font-family="${FONT}" font-size="54" font-weight="900" fill="#FB923C">${esc(initialsOf(bowler.name))}</text>`}
     </g>
-    <text x="776" y="208" font-family="${FONT}" font-size="12" font-weight="900" letter-spacing="2" fill="#FB923C">BOWLING ATTACK · ${String(bPlayer?.style || "PACE").toUpperCase()}</text>
-    <text x="776" y="248" font-family="${FONT}" font-size="${bowler.name.length > 14 ? 22 : 26}" font-weight="900" fill="#FFFFFF">${esc(bowler.name.toUpperCase().slice(0, 17))}</text>
-    <text x="776" y="308" font-family="${FONT}" font-size="42" font-weight="900" fill="#FFFFFF">${bowler.w}/${bowler.r} <tspan font-size="22" fill="#94A3B8">(${fmtOvers(bowler.b)})</tspan></text>
-    <text x="776" y="346" font-family="${FONT}" font-size="15" font-weight="800" fill="#94A3B8">MDNS: ${bowler.m}   ·   ECON: ${bEcon}   ·   BWL: ${bPlayer?.bwl || 85}</text>
-    <text x="776" y="382" font-family="${FONT}" font-size="12" font-weight="900" fill="#CBD5E1">STAMINA ${bowler.stamina}%</text>
-    <rect x="776" y="392" width="236" height="10" rx="5" fill="#1E293B"/>
-    <rect x="776" y="392" width="${Math.round(2.36 * bowler.stamina)}" height="10" rx="5" fill="${bowler.stamina >= 60 ? "#34D399" : bowler.stamina >= 40 ? "#FBBF24" : "#EF4444"}"/>
-    <rect x="772" y="428" width="444" height="74" rx="14" fill="#0B1120" stroke="#1E293B"/>
-    <text x="792" y="458" font-family="${FONT}" font-size="12" font-weight="800" fill="#94A3B8">LIVE PITCH CONDITIONS</text>
-    <text x="792" y="486" font-family="${FONT}" font-size="17" font-weight="900" fill="#FDE047">${esc(m.pitch.label.toUpperCase())}  ·  PACE ${m.pitch.pace} · SPIN ${m.pitch.spin}</text>
-    <rect x="34" y="544" width="1212" height="148" rx="20" fill="#070B14" fill-opacity="0.94" stroke="#334155" stroke-width="1.6"/>
-    <text x="52" y="576" font-family="${FONT}" font-size="12" font-weight="900" letter-spacing="2" fill="#94A3B8">LAST OVER TRACKER</text>
+    <text x="714" y="222" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="1.8" fill="#FB923C">BOWLER · ${String(bPlayer?.style || "PACE").toUpperCase()}</text>
+    <text x="714" y="268" font-family="${FONT}" font-size="${bDisp.length > 13 ? 25 : 29}" font-weight="900" fill="#FFFFFF">${esc(bDisp.toUpperCase())}</text>
+    <text x="714" y="344" font-family="${FONT}" font-size="56" font-weight="900" fill="#FFFFFF">${bowler.w}/${bowler.r} <tspan font-size="26" fill="#94A3B8">(${fmtOvers(bowler.b)})</tspan></text>
+
+    <text x="714" y="384" font-family="${FONT}" font-size="18" font-weight="800" fill="#CBD5E1">ECON ${bEcon}   ·   STAMINA ${bowler.stamina}%</text>
+    <rect x="714" y="398" width="298" height="14" rx="7" fill="#1E293B"/>
+    <rect x="714" y="398" width="${Math.round(2.98 * bowler.stamina)}" height="14" rx="7" fill="${bowler.stamina >= 60 ? "#34D399" : bowler.stamina >= 40 ? "#FBBF24" : "#EF4444"}"/>
+
+    <rect x="710" y="438" width="506" height="62" rx="14" fill="#0D1424" stroke="#1E293B"/>
+    <text x="963" y="476" text-anchor="middle" font-family="${FONT}" font-size="19" font-weight="900" fill="#FDE047">${esc(m.pitch.label.toUpperCase())}  ·  PACE ${m.pitch.pace} · SPIN ${m.pitch.spin}</text>
+
+    <!-- 4. BOTTOM BROADCAST STRIP (6 BALLS + WIN PROBABILITY) -->
+    <rect x="44" y="546" width="1192" height="148" rx="22" fill="#070B14" fill-opacity="0.94" stroke="#334155" stroke-width="1.8"/>
+    <text x="72" y="586" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="2" fill="#94A3B8">THIS OVER</text>
     ${ballsSvg}
-    <text x="500" y="576" font-family="${FONT}" font-size="12" font-weight="900" letter-spacing="1.8" fill="#94A3B8">LIVE WIN PROBABILITY</text>
-    <text x="500" y="608" font-family="${FONT}" font-size="15" font-weight="900" fill="#38BDF8">${esc(m.userClub.slice(0, 12).toUpperCase())} ${winProb}%</text>
-    <text x="960" y="608" text-anchor="end" font-family="${FONT}" font-size="15" font-weight="900" fill="#FB923C">${100 - winProb}% ${esc(m.aiShort)}</text>
-    <rect x="500" y="620" width="460" height="14" rx="7" fill="#EA580C"/>
-    <rect x="500" y="620" width="${probFillW}" height="14" rx="7" fill="#0EA5E9"/>
-    <rect x="984" y="564" width="242" height="72" rx="14" fill="#0E1629" stroke="#FDE047" stroke-opacity="0.5"/>
-    <text x="1105" y="592" text-anchor="middle" font-family="${FONT}" font-size="11.5" font-weight="900" fill="#94A3B8">MODE</text>
-    <text x="1105" y="622" text-anchor="middle" font-family="${FONT}" font-size="18" font-weight="900" fill="#FDE047">${inn.batSide === "user" ? "YOU ARE BATTING" : "YOU ARE BOWLING"}</text>
-    <text x="52" y="674" font-family="${FONT}" font-size="14.5" font-weight="900" fill="#E2E8F0">LIVE: ${esc(tickerText)}</text>
+
+    <line x1="532" y1="568" x2="532" y2="672" stroke="#1E293B" stroke-width="2"/>
+
+    <text x="564" y="584" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="1.8" fill="#94A3B8">LIVE WIN PROBABILITY</text>
+    <text x="1208" y="584" text-anchor="end" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="1.4" fill="#FDE047">${inn.batSide === "user" ? "YOU ARE BATTING" : "YOU ARE BOWLING"}</text>
+
+    <text x="564" y="626" font-family="${FONT}" font-size="22" font-weight="900" fill="#38BDF8">${esc(m.userClub.slice(0, 12).toUpperCase())}  ${winProb}%</text>
+    <text x="1208" y="626" text-anchor="end" font-family="${FONT}" font-size="22" font-weight="900" fill="#FB923C">${100 - winProb}%  ${esc(m.aiShort)}</text>
+
+    <rect x="564" y="642" width="644" height="22" rx="11" fill="#EA580C"/>
+    <rect x="564" y="642" width="${probFillW}" height="22" rx="11" fill="#0EA5E9"/>
   </svg>`;
 }
+
