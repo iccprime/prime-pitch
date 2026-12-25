@@ -396,8 +396,7 @@ async function handleMessage(env, origin, msg) {
     if (msg.reply_to_message && /^\d+$/.test(text.trim())) {
       if (await handleTradeCustomReply(env, origin, msg)) return;
     }
-    const round = await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ?").bind(chatId).first();
-        
+
     const round = await env.DB.prepare("SELECT * FROM journey_games WHERE chat_id = ?").bind(chatId).first();
     if (!round) return;
     const p = PLAYERS[round.player_idx];
