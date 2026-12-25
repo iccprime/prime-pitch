@@ -354,6 +354,59 @@ export async function startClubTrade(env, chatId, userId, firstName, msg) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pick_from', ?, ?)`
   ).bind(tid, chatId, userId, firstName, uFrom.club_name, targetId, targetName, uTo.club_name, sent?.result?.message_id || 0, Date.now()).run();
 }
+async function sendTradeProposal(env, origin, chatId, tr, addCoins, oldMsgId = null) {
+  await env.DB.prepare("UPDATE club_trades SET coins = ?, step = 'open' WHERE id = ?").bind(addCoins, tr.id).run();
+  if (oldMsgId) {
+    try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: oldMsgId }); } catch {}
+  }
+  const net = Math.round(addCoins * 0.95);
+  const coinTxt = addCoins > 0 ? `  <i>(+${addCoins.toLocaleString()} 🪙 · ${net.toLocaleString()} net after 5% fee)</i>` : "";
+  const cap =
+    `🤝 <b>OFFICIAL TRADE PROPOSAL</b>\n\n` +
+    `<b>${esc(tr.from_club)}</b>  ⇄  <b>${esc(tr.to_club)}</b>${coinTxt}\n` +
+    `<i>${esc(tr.to_name)}, tap below to seal the transfer or walk away:</i>`;
+  const kb = {
+    inline_keyboard: [[
+      { text: "✅ Seal Transfer", callback_data: `cs:tacc:${tr.id}` },
+      { text: "❌ Walk Away", callback_data: `cs:tdec:${tr.id}` }
+    ]]
+  };
+  const sent = await sendCardPhoto(env, chatId, cardPngUrl(origin, `/img/clubshop?v=trade&tid=${encodeURIComponent(tr.id)}&t=${Date.now()}`), cap, kb, cap);
+  if (sent?.result?.message_id) {
+    await env.DB.prepare("UPDATE club_trades SET msg_id = ? WHERE id = ?").bind(sent.result.message_id, tr.id).run();
+  }
+  return sent;
+}
+
+export async function handleTradeCustomReply(env, origin, msg) {
+  const repId = msg.reply_to_message?.message_id;
+  const raw = String(msg.text || "").trim();
+  if (!repId || !/^\d+$/.test(raw)) return false;
+
+  await ensureShopSchema(env);
+  const uid = String(msg.from?.id || "");
+  const chatId = String(msg.chat?.id || "");
+  const tr = await env.DB.prepare(
+    "SELECT * FROM club_trades WHERE msg_id = ? AND from_id = ? AND step = 'custom_coin'"
+  ).bind(repId, uid).first();
+  if (!tr) return false;
+
+  const addCoins = parseInt(raw, 10);
+  if (!Number.isFinite(addCoins) || addCoins < 0) return false;
+
+  const uFrom = await env.DB.prepare("SELECT coins FROM club_users WHERE user_id = ?").bind(uid).first();
+  if ((uFrom?.coins || 0) < addCoins) {
+    await tg(env, "sendMessage", {
+      chat_id: chatId,
+      reply_to_message_id: msg.message_id,
+      text: `⚠️ You only have ${(uFrom?.coins || 0).toLocaleString()} Pitch Coins! Reply again with a lower amount.`
+    });
+    return true;
+  }
+
+  await sendTradeProposal(env, origin, chatId, tr, addCoins, repId);
+  return true;
+}
 
 export async function handleClubShopCallback(env, origin, cb) {
   await ensureShopSchema(env);
@@ -706,7 +759,7 @@ export async function handleClubShopCallback(env, origin, cb) {
   }
 
   // --- DIRECT MANAGER BOARDROOM TRADES ---
-  if (act === "tf" || act === "tt" || act === "tc" || act === "tacc" || act === "tdec") {
+    if (act === "tf" || act === "tt" || act === "tc" || act === "tcus" || act === "tacc" || act === "tdec") {
     const tid = parts[2];
     const tr = await env.DB.prepare("SELECT * FROM club_trades WHERE id = ?").bind(tid).first();
     if (!tr) return toast("Trade expired or closed!", true);
@@ -756,11 +809,30 @@ export async function handleClubShopCallback(env, origin, cb) {
         chat_id: chatId, message_id: msgId, parse_mode: "HTML",
         text: `🤝  <b>BOARDROOM TRADE  ·  STEP 3/3</b>\n\nAdd optional Pitch Coins to sweeten the deal?`,
         reply_markup: {
-          inline_keyboard: [
-            [{ text: "0 🪙 (Straight Swap)", callback_data: `cs:tc:${tid}:0` }, { text: "+100 🪙", callback_data: `cs:tc:${tid}:100` }],
-            [{ text: "+250 🪙", callback_data: `cs:tc:${tid}:250` }, { text: "+500 🪙", callback_data: `cs:tc:${tid}:500` }],
-            [{ text: "❌ Cancel", callback_data: `cs:tdec:${tid}` }]
-          ]
+                  inline_keyboard: [
+          [{ text: "0 🪙 (Straight Swap)", callback_data: `cs:tc:${tid}:0` }, { text: "+100 🪙", callback_data: `cs:tc:${tid}:100` }],
+          [{ text: "+250 🪙", callback_data: `cs:tc:${tid}:250` }, { text: "+500 🪙", callback_data: `cs:tc:${tid}:500` }],
+          [{ text: "✏️ Custom Coins (5% Fee)", callback_data: `cs:tcus:${tid}` }],
+          [{ text: "❌ Cancel", callback_data: `cs:tdec:${tid}` }]
+        ]
+        }
+      });
+    }
+
+    if (act === "tcus") {
+      if (uid !== tr.from_id || tr.step !== "pick_coin") return toast("Not your turn!", true);
+      await env.DB.prepare("UPDATE club_trades SET step = 'custom_coin' WHERE id = ?").bind(tid).run();
+      await toast("Reply with your custom coin amount!");
+      return tg(env, "editMessageText", {
+        chat_id: chatId,
+        message_id: msgId,
+        parse_mode: "HTML",
+        text:
+          `✏️ <b>CUSTOM COIN OFFER · STEP 3/3</b>\n\n` +
+          `Reply directly to this message with the exact number of Pitch Coins to add (e.g. <code>1500</code> or <code>0</code>).\n` +
+          `<i>5% transfer fee applies on coin transfers.</i>`,
+        reply_markup: {
+          inline_keyboard: [[{ text: "❌ Cancel Trade", callback_data: `cs:tdec:${tid}` }]]
         }
       });
     }
@@ -770,26 +842,8 @@ export async function handleClubShopCallback(env, origin, cb) {
       const addCoins = parseInt(parts[3] || "0", 10);
       const uFrom = await env.DB.prepare("SELECT coins FROM club_users WHERE user_id = ?").bind(tr.from_id).first();
       if ((uFrom?.coins || 0) < addCoins) return toast(`You only have ${uFrom?.coins || 0} Pitch Coins!`, true);
-
-      await env.DB.prepare("UPDATE club_trades SET coins = ?, step = 'open' WHERE id = ?").bind(addCoins, tid).run();
-      try { await tg(env, "deleteMessage", { chat_id: chatId, message_id: msgId }); } catch {}
       await toast("Proposal sent!");
-
-      const cap =
-        `🤝  <b>OFFICIAL TRADE PROPOSAL</b>\n\n` +
-        `<b>${esc(tr.from_club)}</b>  ⇄  <b>${esc(tr.to_club)}</b>${addCoins ? `  <i>(+${addCoins} 🪙 included)</i>` : ""}\n\n` +
-        `<i>${esc(tr.to_name)}, tap below to seal the transfer or walk away:</i>`;
-      const kb = {
-        inline_keyboard: [[
-          { text: "🤝 Seal Transfer", callback_data: `cs:tacc:${tid}` },
-          { text: "❌ Walk Away", callback_data: `cs:tdec:${tid}` }
-        ]]
-      };
-      const sent = await sendCardPhoto(env, chatId, cardPngUrl(origin, `/img/clubshop?v=trade&tid=${encodeURIComponent(tid)}&t=${Date.now()}`), cap, kb, cap);
-      if (sent?.result?.message_id) {
-        await env.DB.prepare("UPDATE club_trades SET msg_id = ? WHERE id = ?").bind(sent.result.message_id, tid).run();
-      }
-      return;
+      return sendTradeProposal(env, origin, chatId, tr, addCoins, msgId);
     }
 
     if (act === "tacc") {
