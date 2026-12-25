@@ -16,7 +16,7 @@ import { CLUB_TOUR_PROGRESS_SQLS, showClubHQ, handleClubHqCallback, renderClubHq
 import { CLUB_POOL, unpackCard } from "./club_pool.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
-const MAINTENANCE = false;
+const MAINTENANCE = true;
 const ADMIN_ID = "8831430700";
 const BOT_USERNAME = "primepitch_bot";
 const BOT_CMDS = new Set([
