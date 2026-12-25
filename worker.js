@@ -14,6 +14,7 @@ import { CLUB_EVO_SQLS, showClubEvo, handleClubEvoCallback, renderClubEvoSvg } f
 import { CLUB_FORGE_SQLS, showClubForge, handleClubForgeCallback, renderClubForgeSvg } from "./club_forge.js";
 import { CLUB_TOUR_PROGRESS_SQLS, showClubHQ, handleClubHqCallback, renderClubHqSvg } from "./club_hq.js";
 import { CLUB_POOL, unpackCard } from "./club_pool.js";
+import { showTourStats, showTourGlobal, handleTourGlobalCallback, renderMilestoneSvg, renderTourGlobalSvg } from "./club_tour_global.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 const MAINTENANCE = false;
@@ -289,6 +290,8 @@ async function handleMessage(env, origin, msg) {
     if (cmd === "/clubevo") return showClubEvo(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/clubforge") return showClubForge(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/club") return showClubHQ(env, origin, chatId, userId, name, msg.message_id);
+    if (cmd === "/tourglobal") return showTourGlobal(env, origin, chatId, userId, name, msg.message_id);
+  if (cmd === "/tourstats") return showTourStats(env, origin, chatId, userId, name, msg.message_id);
         if (cmd === "/setpic" && String(userId) === String(ADMIN_ID)) {
     try {
       const pName = text.replace(/^\/setpic(@\S+)?\s*/i, "").trim();
@@ -448,6 +451,7 @@ async function handleCallback(env, origin, cb) {
     if (data.startsWith("tr:")) return handleClubTourCallback(env, origin, cb);
     if (data.startsWith("ev:")) return handleClubEvoCallback(env, origin, cb);
     if (data.startsWith("fg:")) return handleClubForgeCallback(env, origin, cb);
+    if (data.startsWith("tgb:")) return handleTourGlobalCallback(env, origin, cb);
     if (data.startsWith("hq:cmd:")) {
     const [, , slash, ownerId] = data.split(":");
     if (String(cb.from.id) !== ownerId) {
@@ -583,7 +587,16 @@ export default {
           if (url.pathname === "/img/clubtour") {
       const svg = await renderClubTourSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
-          }
+    }
+                if (url.pathname === "/img/tourmile") {
+      const svg = await renderMilestoneSvg(env, url.searchParams);
+      return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+    }
+    if (url.pathname === "/img/tourglobal") {
+      const svg = await renderTourGlobalSvg(env, url.searchParams);
+      return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+    }
+            
           if (url.pathname === "/img/clubevo") {
       const svg = await renderClubEvoSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
