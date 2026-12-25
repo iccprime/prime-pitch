@@ -96,7 +96,7 @@ export const PS_TIERS = {
 
 const SPIN_HINTS = /warne|murali|rashid|narine|kumble|ashwin|kuldeep|chahal|zampa|jadeja|shakib|vettori|swann|bishnoi|hasaranga|tahir|saqlain|mushtaq|harbhajan|bedi|laker|underwood|qadir|ajmal|herath|lyon|maharaj|santner|axar|varun|chakravarthy|theekshana|noor|shamsi|adil|moeen|afridi|brad hogg|macgill/i;
 const FIN_HINTS  = /dhoni|de villiers|bevan|russell|pollard|pandya|david miller|buttler|maxwell|klaasen|stokes|rinku|symonds|klusener|hussey|pooran|hetmyer|stoinis|livingstone|david|tewatia|jadeja|bravo|flintoff|kapil|razzaq|raina|yuvraj/i;
-const WALL_HINTS = /dravid|tendulkar|kallis|steve smith|williamson|joe root|sangakkara|alastair cook|pujara|chanderpaul|amla|gavaskar|border|waugh|ponting|lara|richards|sobers|bradman|hobbs|hutton|barrington|boycott|miandad|inzamam|younis|jayawardene|clarke|trott|babar|kohli/i;
+const WALL_HINTS = /dravid|tendulkar|kallis|steve smith|williamson|joe root|sangakkara|alastair cook|pujara|chanderpaul|amla|gavaskar|border|waugh|ponting|lara|richards|sobers|bradman|hobbs|hutton|barrington|boycott|miandad|inzamam|younis|jayawardene|clarke|trott|babar|kohli|chappell/i;
 const YORK_HINTS = /bumrah|malinga|steyn|wasim|akram|waqar|mcgrath|starc|archer|bravo|shami|pathirana|arshdeep|boult|rabada|cummins|ambrose|marshall|garner|holding|brett lee|akhtar|donald|pollock|hadlee|lillee|thomson|walsh|bond|anderson|broad|hazlewood|wood|nortje|shaheen|naseem|haris rauf|siraj|bhuvneshwar/i;
 const PP_HINTS   = /gayle|rohit|sehwag|gilchrist|jayasuriya|warner|head|jaiswal|abhishek|salt|bairstow|roy|finch|de kock|mccullum|hayden|tendulkar|kohli|buttler|sky|suryakumar|gill|kl rahul|dhawan|watson|guptill|fakhar|rizwan|greenidge|trumper/i;
 
