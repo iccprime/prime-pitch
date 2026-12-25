@@ -818,7 +818,8 @@ export async function handleClubShopCallback(env, origin, cb) {
           await env.DB.prepare("DELETE FROM club_trades WHERE id = ?").bind(tid).run();
           return toast(`${tr.from_name} no longer has ${tr.coins} Pitch Coins!`, true);
         }
-        await env.DB.prepare("UPDATE club_users SET coins = coins + ? WHERE user_id = ?").bind(tr.coins, tr.to_id).run();
+                const netCoins = Math.round(tr.coins * 0.95);
+        await env.DB.prepare("UPDATE club_users SET coins = coins + ? WHERE user_id = ?").bind(netCoins, tr.to_id).run();
       }
 
       const dupForTo = await env.DB.prepare("SELECT uid, upgrade FROM club_cards WHERE user_id = ? AND card_id = ? AND xi_slot >= 0").bind(tr.to_id, cFrom.card_id).first();
@@ -843,7 +844,7 @@ export async function handleClubShopCallback(env, origin, cb) {
       await toast("🤝 Official Swap Completed!");
       const doneCap =
         `✅  <b>OFFICIAL SWAP COMPLETED!</b>\n\n` +
-        `<b>${esc(tr.from_club)}</b>  ⇄  <b>${esc(tr.to_club)}</b>${tr.coins ? `  <i>(+${tr.coins} 🪙)</i>` : ""}\n` +
+                `<b>${esc(tr.from_club)}</b>  ⇄  <b>${esc(tr.to_club)}</b>${tr.coins ? `  <i>(+${tr.coins.toLocaleString()} 🪙 · ${Math.round(tr.coins * 0.95).toLocaleString()} net after 5% fee)</i>` : ""}\n` +
         `<i>Both players have joined their new clubs' benches.</i>`;
       return swapMedia(`/img/clubshop?v=trade&tid=${encodeURIComponent(tid)}&done=1&t=${Date.now()}`, doneCap, { inline_keyboard: [] });
     }
