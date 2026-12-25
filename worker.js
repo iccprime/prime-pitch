@@ -271,7 +271,6 @@ async function handleMessage(env, origin, msg) {
     return endClash(env, chatId, name);
   }
   if (cmd === "/nextball") return nextClashBall(env, origin, chatId);
-        if (cmd === "/club") return showClubHub(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/daily") return claimDaily(env, chatId, userId, name, msg.message_id);
   if (cmd === "/scout") return runScout(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/xi") { await sanitizeUserXi(env, userId); return showXiCard(env, origin, chatId, userId, name, msg.message_id); }
