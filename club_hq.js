@@ -61,13 +61,27 @@ export const CLUB_TOUR_PROGRESS_SQLS = [
     total_matches INTEGER DEFAULT 0,
     claimed_json TEXT DEFAULT '{}',
     updated_at INTEGER DEFAULT 0
+  )`,
+  `CREATE TABLE IF NOT EXISTS club_tour_records (
+    rec_key TEXT PRIMARY KEY,
+    val REAL DEFAULT 0,
+    detail_json TEXT DEFAULT '{}',
+    updated_at INTEGER DEFAULT 0
   )`
+];
+
+const TOUR_ALTER_SQLS = [
+  "ALTER TABLE club_tour_progress ADD COLUMN tour_points INTEGER DEFAULT 0",
+  "ALTER TABLE club_tour_progress ADD COLUMN stats_json TEXT DEFAULT '{}'",
+  "ALTER TABLE club_tour_progress ADD COLUMN history_json TEXT DEFAULT '[]'",
+  "ALTER TABLE club_tour_progress ADD COLUMN prestige_json TEXT DEFAULT '{}'",
+  "CREATE INDEX IF NOT EXISTS idx_tour_trp ON club_tour_progress(tour_points DESC)"
 ];
 
 let _hqMigrated = false;
 export async function ensureTourProgressSchema(env) {
   if (_hqMigrated) return;
-  for (const q of CLUB_TOUR_PROGRESS_SQLS) {
+  for (const q of [...CLUB_TOUR_PROGRESS_SQLS, ...TOUR_ALTER_SQLS]) {
     try { await env.DB.prepare(q).run(); } catch {}
   }
   _hqMigrated = true;
@@ -79,21 +93,13 @@ export async function getTourProgress(env, userId) {
   const row = await env.DB.prepare("SELECT * FROM club_tour_progress WHERE user_id = ?").bind(uid).first();
   if (!row) {
     return {
-      user_id: uid,
-      t20_stage: 0,
-      odi_stage: 0,
-      test_stage: 0,
-      t20_trophies: 0,
-      odi_trophies: 0,
-      test_trophies: 0,
-      triple_crown: 0,
-      total_wins: 0,
-      total_matches: 0,
-      claimed: {}
+      user_id: uid, t20_stage: 0, odi_stage: 0, test_stage: 0,
+      t20_trophies: 0, odi_trophies: 0, test_trophies: 0,
+      triple_crown: 0, total_wins: 0, total_matches: 0,
+      tour_points: 0, claimed: {}, stats: {}, history: [], prestige: {}
     };
   }
-  let claimed = {};
-  try { claimed = JSON.parse(row.claimed_json || "{}"); } catch {}
+  const safeJson = (s, fb) => { try { return JSON.parse(s || ""); } catch { return fb; } };
   return {
     ...row,
     t20_stage: Number(row.t20_stage || 0),
@@ -105,7 +111,11 @@ export async function getTourProgress(env, userId) {
     triple_crown: Number(row.triple_crown || 0),
     total_wins: Number(row.total_wins || 0),
     total_matches: Number(row.total_matches || 0),
-    claimed
+    tour_points: Number(row.tour_points || 0),
+    claimed: safeJson(row.claimed_json, {}),
+    stats: safeJson(row.stats_json, {}),
+    history: safeJson(row.history_json, []),
+    prestige: safeJson(row.prestige_json, {})
   };
 }
 
@@ -120,7 +130,7 @@ async function getClubSnapshot(env, userId) {
   const uid = String(userId);
   const [userRow, cardsRes, prog] = await Promise.all([
     env.DB.prepare("SELECT * FROM club_users WHERE user_id = ?").bind(uid).first(),
-    env.DB.prepare("SELECT uid, card_id, xi_slot, upgrade FROM club_cards WHERE user_id = ? AND xi_slot >= 0").bind(uid).all(),
+        env.DB.prepare("SELECT * FROM club_cards WHERE user_id = ? AND xi_slot >= 0").bind(uid).all(),
     getTourProgress(env, uid)
   ]);
 
@@ -130,6 +140,7 @@ async function getClubSnapshot(env, userId) {
       card_id: r.card_id,
       xi_slot: Number(r.xi_slot || 0),
       upgrade: Number(r.upgrade || 0),
+      is_cap: Number(r.is_captain || r.captain || 0),
       card: getCardById(r.card_id, r.upgrade || 0)
     }))
     .filter((x) => x.card);
@@ -137,9 +148,15 @@ async function getClubSnapshot(env, userId) {
   const xi = cards.filter((c) => c.xi_slot >= 1 && c.xi_slot <= 11).sort((a, b) => a.xi_slot - b.xi_slot);
   const xiOvr = xi.length ? Math.round(xi.reduce((s, x) => s + x.card.ovr, 0) / xi.length) : 0;
 
-  // Star player: highest OVR in Playing XI (fallback to whole club)
+  const capUid = Number(userRow?.captain_uid || userRow?.cap_uid || 0);
+  const capId = String(userRow?.captain_id || userRow?.captain || "");
   const poolForStar = xi.length ? xi : cards;
-  const star = [...poolForStar].sort((a, b) => (b.card.ovr - a.card.ovr) || (b.upgrade - a.upgrade))[0] || null;
+  const captain = xi.find((c) =>
+    c.is_cap === 1 ||
+    (capUid && c.uid === capUid) ||
+    (capId && (c.card_id === capId || normName(c.card.name) === normName(capId)))
+  ) || null;
+  const star = captain || [...poolForStar].sort((a, b) => (b.card.ovr - a.card.ovr) || (b.upgrade - a.upgrade))[0] || null;
 
   // Chemistry (0-100): squad fullness + role balance + nation links
   let chem = 0;
