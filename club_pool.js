@@ -88,6 +88,7 @@ export const CLUB_POOL = [
   ["e_am", "Aiden Markram", "SA", "AR", "SPIN", 84, 72, 85, "E", "BASE"],
   ["e_rr", "Rachin Ravindra", "NZ", "AR", "SPIN", 85, 74, 84, "E", "BASE"],
   ["e_msant", "Mitchell Santner", "NZ", "AR", "SPIN", 72, 86, 86, "E", "BASE"],
+  ["e_ichap", "Ian Chappell", "AUS", "BAT", "RHB", 89, 38, 90, "E", "CAPTAIN"],
 
   // RARE (75-82)
   ["r_sd", "Shivam Dube", "IND", "AR", "PACE", 82, 65, 81, "R", "BASE"],
