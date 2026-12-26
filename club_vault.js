@@ -43,7 +43,7 @@ export const PITY_TARGET = 9000; // 9,000 coins on Premier/3x/Mythic -> Guarante
 export const VAULT_PACKS = {
   starter: {
     key: "starter", name: "Starter Pack", short: "Starter", ico: "⚡",
-    price: 400, count: 1, pity: false, col: "#38BDF8",
+    price: 400, count: 1, pity: false, maxOvr: 87, col: "#38BDF8",
     ovrBadge: "75–87 OVR",
     tag: "EVO & FORGE FUEL",
     oddsTxt: "75–84 (90%) · 85–87 (10%)",
@@ -51,28 +51,28 @@ export const VAULT_PACKS = {
   },
   premier: {
     key: "premier", name: "Premier Pack", short: "Premier", ico: "💎",
-    price: 2000, count: 1, pity: true, col: "#A855F7",
-    ovrBadge: "83–99 OVR",
-    tag: "0.2% GOAT CHANCE",
-    oddsTxt: "83–88 (70%) · 89–92 (22%) · 93–95 (6.8%) · 96–98 (1%) · 99 (0.2%)",
-    tiers: [[83, 88, 70], [89, 92, 22], [93, 95, 6.8], [96, 98, 1.0], [99, 99, 0.2]]
+    price: 2000, count: 1, pity: true, maxOvr: 97, col: "#A855F7",
+    ovrBadge: "83–97 OVR",
+    tag: "97 OVR MAX · ELITE CHASE",
+    oddsTxt: "83–88 (70%) · 89–92 (22%) · 93–95 (6.8%) · 96–97 (1.2%)",
+    tiers: [[83, 88, 70], [89, 92, 22], [93, 95, 6.8], [96, 97, 1.2]]
   },
   mega: {
     key: "mega", name: "3× Squad Box", short: "3× Box", ico: "📦",
-    price: 3800, count: 3, pity: true, col: "#F97316",
-    ovrBadge: "80–99 OVR",
+    price: 3800, count: 3, pity: true, maxOvr: 98, col: "#F97316",
+    ovrBadge: "80–98 OVR",
     tag: "3 CARDS · 1× 87+ LOCK",
-    oddsTxt: "3 Cards · 1× 87+ Lock · 92–95 (12%) · 96–98 (1.4%) · 99 (0.3%/card)",
-    tiers: [[80, 86, 52], [87, 91, 34.3], [92, 95, 12], [96, 98, 1.4], [99, 99, 0.3]],
-    anchorTiers: [[87, 91, 78], [92, 95, 18.5], [96, 98, 3.0], [99, 99, 0.5]]
+    oddsTxt: "3 Cards · 1× 87+ Lock · 92–95 (12%) · 96–98 (1.7%)",
+    tiers: [[80, 86, 52], [87, 91, 34.3], [92, 95, 12], [96, 98, 1.7]],
+    anchorTiers: [[87, 91, 78], [92, 95, 18.5], [96, 98, 3.5]]
   },
   mythic: {
     key: "mythic", name: "Mythic Pack", short: "Mythic", ico: "👑",
-    price: 4800, count: 1, pity: true, col: "#FACC15",
-    ovrBadge: "88–99 OVR",
+    price: 4800, count: 1, pity: true, maxOvr: 99, col: "#FACC15",
+    ovrBadge: "90–99 OVR",
     tag: "0.8% GOAT CHANCE",
-    oddsTxt: "88–93 (75%) · 94–96 (18%) · 97 (4.5%) · 98 (1.7%) · 99 (0.8%)",
-    tiers: [[88, 93, 75], [94, 96, 18], [97, 97, 4.5], [98, 98, 1.7], [99, 99, 0.8]]
+    oddsTxt: "90–93 (75%) · 94–96 (18%) · 97 (4.5%) · 98 (1.7%) · 99 (0.8%)",
+    tiers: [[90, 93, 75], [94, 96, 18], [97, 97, 4.5], [98, 98, 1.7], [99, 99, 0.8]]
   }
 };
 
@@ -152,17 +152,19 @@ export async function getUserMaxedNames(env, userId) {
 }
 
 export function rollWeightedCard(tiers, opts = {}) {
-  const { excludeIds = new Set(), blockedNames = new Set(), forcePity = false } = opts;
+  const { excludeIds = new Set(), blockedNames = new Set(), forcePity = false, maxOvr = 99 } = opts;
   const pool = getAllCards();
-  const [lo, hi] = forcePity
+  let [lo, hi] = forcePity
     ? rollTierRange([[93, 95, 76], [96, 97, 18], [98, 98, 4.8], [99, 99, 1.2]])
     : rollTierRange(tiers);
+  hi = Math.min(hi, maxOvr);
+  lo = Math.min(lo, hi);
 
   const okUniq = (c) => !excludeIds.has(c.id) && !blockedNames.has(normName(c.name));
   let cand = pool.filter((c) => c.ovr >= lo && c.ovr <= hi && okUniq(c));
   if (!cand.length) cand = pool.filter((c) => c.ovr >= lo && c.ovr <= hi);
-  if (!cand.length) cand = pool.filter((c) => c.ovr >= Math.max(75, lo - 2) && c.ovr <= Math.min(99, hi + 1) && okUniq(c));
-  if (!cand.length) cand = pool.filter((c) => !excludeIds.has(c.id));
+  if (!cand.length) cand = pool.filter((c) => c.ovr >= Math.max(75, lo - 2) && c.ovr <= maxOvr && okUniq(c));
+  if (!cand.length) cand = pool.filter((c) => c.ovr <= maxOvr && !excludeIds.has(c.id));
   if (!cand.length) cand = pool;
   return cand[Math.floor(Math.random() * cand.length)];
 }
@@ -223,8 +225,8 @@ export function buildShopStoreView(user, vault) {
     `🏪 <b>CLUB VAULT STORE</b>  ·  🏟️ <b>${esc(user.club_name)}</b>\n` +
     `🪙 <code>${Number(user.coins || 0).toLocaleString()}</code>  ·  🔐 My Vault: <code>${saved}</code>\n` +
     `⚡ <b>93+ Pity:</b> ${pityTxt}\n\n` +
-    `⚡ <b>Starter</b> (<code>75–87 OVR</code>) · 💎 <b>Premier</b> (<code>83–99 OVR</code>)\n` +
-    `📦 <b>3× Box</b> (<code>80–99 OVR</code>) · 👑 <b>Mythic</b> (<code>88–99 OVR</code>)`;
+        `⚡ <b>Starter</b> (<code>${VAULT_PACKS.starter.ovrBadge}</code>) · 💎 <b>Premier</b> (<code>${VAULT_PACKS.premier.ovrBadge}</code>)\n` +
+    `📦 <b>3× Box</b> (<code>${VAULT_PACKS.mega.ovrBadge}</code>) · 👑 <b>Mythic</b> (<code>${VAULT_PACKS.mythic.ovrBadge}</code>)`;
 
   const kb = {
     inline_keyboard: [
@@ -334,7 +336,7 @@ export async function rollPackContents(env, uid, pack, pityCoins = 0) {
   for (let i = 0; i < pack.count; i++) {
     const forcePity = i === 0 && canPity;
     const tiers = (i === 0 && pack.anchorTiers) ? pack.anchorTiers : pack.tiers;
-    const c = rollWeightedCard(tiers, { excludeIds: used, blockedNames: blocked, forcePity });
+    const c = rollWeightedCard(tiers, { excludeIds: used, blockedNames: blocked, forcePity, maxOvr: pack.maxOvr || 99 });
     used.add(c.id);
     blocked.add(normName(c.name));
     cards.push(c);
@@ -348,12 +350,14 @@ export async function rollPackContents(env, uid, pack, pityCoins = 0) {
 
 export async function broadcastGoatPull(env, origin, chatId, replyToId, clubName, card, packName) {
   if (!card || card.ovr < 97) return;
-  const tag = card.ovr >= 99 ? "🚨 99 OVR GOAT JACKPOT PULL!" : "🔥 GALACTICO MONSTER PULL!";
+  const tag = card.ovr >= 99 ? "🚨 <b>99 OVR GOAT JACKPOT PULL!</b>" : "🔥 <b>GALACTICO MONSTER PULL!</b>";
   const psHtml = formatPlayStylesHtml(card);
   const cap =
-    `${tag}\n` +
-    `🏟️ <b>${esc(clubName)}</b> ripped <b>${esc(card.name)} (${card.ovr} OVR · ${card.role})</b> from <i>${esc(packName)}</i>!\n` +
-    `${psHtml ? `${psHtml}\n` : ""}📊 BAT <code>${card.bat}</code> · BWL <code>${card.bwl}</code> · CLT <code>${card.clutch}</code>`;
+    `${tag}\n\n` +
+    `🏟️ <b>${esc(clubName)}</b> signed <b>${esc(card.name)}</b> (<code>${card.ovr} OVR · ${card.role}</code>)\n` +
+    `📦 From <i>${esc(packName)}</i>\n\n` +
+    `${psHtml ? `${psHtml}\n\n` : ""}` +
+    `📊 BAT <code>${card.bat}</code>  ·  BWL <code>${card.bwl}</code>  ·  CLT <code>${card.clutch}</code>`;
   const png = cardPngUrl(origin, `/img/clubshop?v=goat&cid=${encodeURIComponent(card.id)}&club=${encodeURIComponent(clubName)}&t=${Date.now()}`);
   await sendCardPhoto(env, chatId, png, cap, null, cap, replyToId).catch(() => {});
 }
@@ -546,10 +550,6 @@ export async function handleClubVaultCallback(env, origin, cb) {
 
     await toast("✨ Revealing...");
 
-    if (best && best.ovr >= 97) {
-      await broadcastGoatPull(env, origin, chatId, msgId, user.club_name, best, pack.name);
-    }
-
     if (cards.length > 1) {
       const totalSell = cards.reduce((s, c) => s + quickSellByOvr(c.ovr), 0);
       const listTxt = [...cards]
@@ -627,6 +627,10 @@ export async function handleClubVaultCallback(env, origin, cb) {
             : g.status === "maxed" ? `🪙 <b>${esc(c.name)}</b> maxed (+${g.refund} 🪙)`
               : `✅ <b>${esc(c.name)}</b> (${c.ovr} OVR) signed`
       );
+    }
+        const bestSigned = [...cards].sort((a, b) => b.ovr - a.ovr)[0];
+    if (bestSigned && bestSigned.ovr >= 97) {
+      await broadcastGoatPull(env, origin, chatId, msgId, user.club_name, bestSigned, pack.name);
     }
     await toast(`✅ Signed ${cards.length} card(s)!`);
     return tg(env, "editMessageCaption", {
