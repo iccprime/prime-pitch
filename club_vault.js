@@ -378,18 +378,22 @@ export async function showPackVault(env, origin, chatId, userId, firstName, repl
   return sendCardPhoto(env, chatId, png, v.cap, v.kb, v.cap, replyToId);
 }
 
-async function safeReveal(env, origin, chatId, msgId, imgPath, caption, reply_markup) {
-  // 1. Primary attempt: swap to Portrait 4:5 Card Reveal
+async function safeReveal(env, origin, chatId, msgId, imgPath, caption, reply_markup, spoiler = true) {
   try {
     const r1 = await tg(env, "editMessageMedia", {
       chat_id: chatId, message_id: msgId,
-      media: { type: "photo", media: cardPngUrl(origin, imgPath), caption, parse_mode: "HTML" },
+      media: {
+        type: "photo",
+        media: cardPngUrl(origin, imgPath),
+        caption,
+        parse_mode: "HTML",
+        has_spoiler: spoiler
+      },
       reply_markup
     });
     if (r1?.ok) return r1;
   } catch {}
 
-  // 2. Fallback 1: instant caption update with Sign / Quick-Sell buttons (never stuck)
   try {
     const r2 = await tg(env, "editMessageCaption", {
       chat_id: chatId, message_id: msgId, caption, parse_mode: "HTML", reply_markup
@@ -397,7 +401,6 @@ async function safeReveal(env, origin, chatId, msgId, imgPath, caption, reply_ma
     if (r2?.ok) return r2;
   } catch {}
 
-  // 3. Fallback 2: fresh text message so player never loses their pull
   return tg(env, "sendMessage", {
     chat_id: chatId, text: caption, parse_mode: "HTML", reply_markup
   });
@@ -410,6 +413,55 @@ async function presentOpenedPack(env, origin, chatId, msgId, uid, clubName, pack
   ).bind(pid, uid, pack.key, JSON.stringify(cards.map((c) => c.id)), Date.now()).run();
 
   const best = [...cards].sort((a, b) => b.ovr - a.ovr)[0];
+  const rankLbl = best.ovr >= 99 ? "🚨 99 OVR GOAT"
+    : best.ovr >= 97 ? "🔥 GALACTICO"
+    : best.ovr >= 93 ? "👑 MYTHIC ICON"
+    : best.ovr >= 88 ? "💎 ELITE STAR"
+    : best.ovr >= 83 ? "⚡ PRO TIER" : "✨ STARTER";
+
+  if (best && best.ovr >= 97) {
+    await broadcastGoatPull(env, origin, chatId, msgId, clubName, best, pack.name);
+  }
+
+  // --- MULTI-CARD (3x BOX / TURBO) REVEAL ---
+  if (cards.length > 1) {
+    const totalSell = cards.reduce((s, c) => s + quickSellByOvr(c.ovr), 0);
+    const listTxt = [...cards]
+      .sort((a, b) => b.ovr - a.ovr)
+      .map((c) => `• <b>${esc(c.name)}</b> — <b>${c.ovr} OVR</b> (${c.role})`)
+      .join("\n");
+    const cap =
+      `${rankLbl}  ·  <b>${pack.name.toUpperCase()} (${cards.length})</b>${triggeredPity ? "  ⚡ <i>PITY!</i>" : ""}\n` +
+      `<i>👆 Tap the shimmering card above to reveal your best pull!</i>\n\n` +
+      `${listTxt}`;
+    const kb = {
+      inline_keyboard: [
+        [{ text: `✅ Sign All ${cards.length}`, callback_data: `cv:pkeep:${uid}:${pid}` }],
+        [{ text: `🪙 Quick-Sell All (+${totalSell.toLocaleString()})`, callback_data: `cv:psell:${uid}:${pid}` }]
+      ]
+    };
+    return safeReveal(env, origin, chatId, msgId, `/img/clubshop?v=reveal&cid=${encodeURIComponent(best.id)}&club=${encodeURIComponent(clubName)}&t=${Date.now()}`, cap, kb, true);
+  }
+
+  // --- SINGLE 4:5 PORTRAIT SPARKLE REVEAL ---
+  const c = cards[0];
+  const dup = await findOwnedByName(env, uid, c.name);
+  const qs = quickSellByOvr(c.ovr);
+  const keepLbl = dup
+    ? (c.ovr > dup.card.ovr ? `⬆️ Promote (${c.ovr})` : "⚡ Upgrade (+1)")
+    : "✅ Sign to Club";
+  const cap =
+    `${rankLbl}  ·  <b>${c.ovr} OVR</b>  ·  <code>${esc(c.nat)} · ${esc(c.role)}</code>${triggeredPity ? "  ⚡ <i>PITY!</i>" : ""}\n` +
+    `<i>👆 Tap the shimmering card above to reveal who you pulled!</i>\n\n` +
+    `📊 BAT <code>${c.bat}</code> · BWL <code>${c.bwl}</code> · CLT <code>${c.clutch}</code>`;
+  const kb = {
+    inline_keyboard: [[
+      { text: keepLbl, callback_data: `cv:pkeep:${uid}:${pid}` },
+      { text: `🪙 Quick-Sell (+${qs.toLocaleString()})`, callback_data: `cv:psell:${uid}:${pid}` }
+    ]]
+  };
+  return safeReveal(env, origin, chatId, msgId, `/img/clubshop?v=reveal&cid=${encodeURIComponent(c.id)}&club=${encodeURIComponent(clubName)}&t=${Date.now()}`, cap, kb, true);
+}
 
   // --- INSTANT PURE-SVG WALKOUT FLARE (0 EXTERNAL FETCHES · NEVER STUCK) ---
     // --- AAA SHIELD WALKOUT TUNNEL (RANK + OVR + NATION + ROLE · NEVER STUCK) ---
