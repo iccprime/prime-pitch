@@ -15,6 +15,7 @@ import { CLUB_FORGE_SQLS, showClubForge, handleClubForgeCallback, renderClubForg
 import { CLUB_TOUR_PROGRESS_SQLS, showClubHQ, handleClubHqCallback, renderClubHqSvg } from "./club_hq.js";
 import { CLUB_POOL, unpackCard } from "./club_pool.js";
 import { showTourStats, showTourGlobal, handleTourGlobalCallback, renderMilestoneSvg as renderTourMilestoneSvg, renderTourGlobalSvg } from "./club_tour_global.js";
+import { CLUB_DUEL_SQLS, showDuelChallenge, showDuelRank, handleClubDuelCallback, renderClubDuelSvg } from "./club_duel.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 const MAINTENANCE = false;
@@ -158,7 +159,8 @@ async function handleSetup(env, origin) {
      ...CLUB_TOUR_SQLS.map((q) => env.DB.prepare(q)),
           ...CLUB_EVO_SQLS.map((q) => env.DB.prepare(q)),
      ...CLUB_FORGE_SQLS.map((q) => env.DB.prepare(q)),
-          ...CLUB_TOUR_PROGRESS_SQLS.map((q) => env.DB.prepare(q))
+          ...CLUB_TOUR_PROGRESS_SQLS.map((q) => env.DB.prepare(q)),
+          ...CLUB_DUEL_SQLS.map((q) => env.DB.prepare(q))
   ]);
   await sanitizeAllClubsXi(env);
   const wh = await tg(env, "setWebhook", { url: `${origin}/webhook`, allowed_updates: ["message", "callback_query"] });
@@ -309,6 +311,8 @@ async function handleMessage(env, origin, msg) {
     if (cmd === "/clubtarget") return showClubTarget(env, origin, chatId, userId, name, text.replace(/^\/clubtarget(?:@\S+)?\s*/i, ""), msg.message_id);
     if (cmd === "/clubevo") return showClubEvo(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/clubforge") return showClubForge(env, origin, chatId, userId, name, msg.message_id);
+    if (cmd === "/pduel") return showDuelChallenge(env, origin, chatId, userId, name, args, msg.reply_to_message, msg.message_id);
+  if (cmd === "/pduelrank") return showDuelRank(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/club") return showClubHQ(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/tourglobal") return showTourGlobal(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/tourstats") return showTourStats(env, origin, chatId, userId, name, msg.message_id);
@@ -473,6 +477,7 @@ async function handleCallback(env, origin, cb) {
     if (data.startsWith("ev:")) return handleClubEvoCallback(env, origin, cb);
     if (data.startsWith("fg:")) return handleClubForgeCallback(env, origin, cb);
     if (data.startsWith("tgb:")) return handleTourGlobalCallback(env, origin, cb);
+    if (data.startsWith("dl:")) return handleClubDuelCallback(env, origin, cb);
     if (data.startsWith("hq:cmd:")) {
     const [, , slash, ownerId] = data.split(":");
     if (String(cb.from.id) !== ownerId) {
@@ -630,6 +635,10 @@ export default {
       const svg = await renderClubHqSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
     }
+          if (url.pathname === "/img/clubduel") {
+      const svg = await renderClubDuelSvg(env, url.searchParams);
+      return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+          }
 
          if (url.pathname === "/img/profile") {
         const svg = await renderProfileCardSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
