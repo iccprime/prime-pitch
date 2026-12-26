@@ -646,22 +646,22 @@ export async function renderClubVaultSvg(env, sp) {
   const FONT = "system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
   // --- 1. INSTANT PURE-SVG WALKOUT FLARE (0 EXTERNAL FETCHES · NEVER STUCK) ---
-      // --- 1. MINIMALIST AURA WALKOUT (PURE SVG · INSTANT · ZERO STUCK) ---
+        // --- 1. CLEAN LUMINOUS AURA WALKOUT (ZERO BANDING · PURE SVG) ---
   if (v === "walkout") {
     const c = getCardById(sp.get("cid") || "", 0) || getAllCards()[0];
     const pss = getCardPlayStyles(c);
 
     const tier = c.ovr >= 99
-      ? { label: "GOAT", glow: "#FDE047", rim: "#FACC15", text: "#FEF08A" }
+      ? { label: "GOAT", core: "#FEF08A", mid: "#CA8A04", rim: "#FACC15", text: "#FEF9C3" }
       : c.ovr >= 97
-      ? { label: "GALACTICO", glow: "#FB923C", rim: "#F97316", text: "#FED7AA" }
+      ? { label: "GALACTICO", core: "#FDBA74", mid: "#C2410C", rim: "#FB923C", text: "#FFEDD5" }
       : c.ovr >= 93
-      ? { label: "MYTHIC", glow: "#F43F5E", rim: "#E11D48", text: "#FDA4AF" }
+      ? { label: "MYTHIC", core: "#FDA4AF", mid: "#9F1239", rim: "#F43F5E", text: "#FFE4E6" }
       : c.ovr >= 88
-      ? { label: "ELITE", glow: "#C084FC", rim: "#9333EA", text: "#E9D5FF" }
+      ? { label: "ELITE", core: "#D8B4FE", mid: "#6B21A8", rim: "#C084FC", text: "#F3E8FF" }
       : c.ovr >= 83
-      ? { label: "EPIC", glow: "#34D399", rim: "#10B981", text: "#6EE7B7" }
-      : { label: "STARTER", glow: "#38BDF8", rim: "#0284C7", text: "#BAE6FD" };
+      ? { label: "EPIC", core: "#6EE7B7", mid: "#065F46", rim: "#34D399", text: "#D1FAE5" }
+      : { label: "STARTER", core: "#7DD3FC", mid: "#075985", rim: "#38BDF8", text: "#E0F2FE" };
 
     const nat = String(c.nat || "INT").toUpperCase();
     const role = String(c.role || "BAT").toUpperCase();
@@ -671,36 +671,31 @@ export async function renderClubVaultSvg(env, sp) {
 
     return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="0 0 800 1000">
       <defs>
-        <radialGradient id="auraCore" cx="50%" cy="46%" r="54%">
-          <stop offset="0%" stop-color="${tier.glow}" stop-opacity="0.72"/>
-          <stop offset="42%" stop-color="${tier.rim}" stop-opacity="0.34"/>
-          <stop offset="78%" stop-color="${tier.rim}" stop-opacity="0.08"/>
-          <stop offset="100%" stop-color="#050811" stop-opacity="1"/>
+        <radialGradient id="auraCore" cx="50%" cy="46%" r="58%">
+          <stop offset="0%" stop-color="${tier.core}"/>
+          <stop offset="48%" stop-color="${tier.mid}"/>
+          <stop offset="100%" stop-color="#050811"/>
         </radialGradient>
       </defs>
 
       <rect width="800" height="1000" fill="#050811"/>
       <rect width="800" height="1000" fill="url(#auraCore)"/>
 
-      <!-- Sleek Outer Rounded Border -->
-      <rect x="26" y="26" width="748" height="948" rx="34" fill="none" stroke="${tier.rim}" stroke-opacity="0.65" stroke-width="2.4"/>
+      <!-- Sleek Outer Border -->
+      <rect x="26" y="26" width="748" height="948" rx="34" fill="none" stroke="${tier.rim}" stroke-opacity="0.7" stroke-width="2.4"/>
 
-      <!-- Subtle Minimalist Center Hexagon -->
-      <polygon points="400,210 620,335 620,585 400,710 180,585 180,335" fill="${tier.glow}" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1.8"/>
-      <polygon points="400,234 598,348 598,572 400,686 202,572 202,348" fill="none" stroke="${tier.text}" stroke-opacity="0.12" stroke-width="1.2"/>
+      <!-- Faint Center Hexagon -->
+      <polygon points="400,200 626,330 626,590 400,720 174,590 174,330" fill="#FFFFFF" fill-opacity="0.05" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="1.6"/>
 
-      <!-- Crisp Minimalist Typography -->
-      <text x="400" y="366" text-anchor="middle" font-family="${FONT}" font-size="24" font-weight="900" letter-spacing="6" fill="${tier.text}">${esc(tier.label)}  ·  ${esc(nat)}</text>
-      <text x="400" y="516" text-anchor="middle" font-family="${FONT}" font-size="144" font-weight="900" fill="#FFFFFF">${c.ovr}</text>
-      <text x="400" y="582" text-anchor="middle" font-family="${FONT}" font-size="24" font-weight="800" letter-spacing="4" fill="#E2E8F0">${esc(subTag)}</text>
+      <!-- Crisp Centered Typography -->
+      <text x="400" y="362" text-anchor="middle" font-family="${FONT}" font-size="24" font-weight="900" letter-spacing="6" fill="${tier.text}">${esc(tier.label)}  ·  ${esc(nat)}</text>
+      <text x="400" y="518" text-anchor="middle" font-family="${FONT}" font-size="152" font-weight="900" fill="#FFFFFF">${c.ovr}</text>
+      <text x="400" y="586" text-anchor="middle" font-family="${FONT}" font-size="24" font-weight="800" letter-spacing="4" fill="#F8FAFC">${esc(subTag)}</text>
 
       <!-- Clean Footer -->
-      <text x="400" y="882" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="5" fill="#94A3B8" fill-opacity="0.85">PRIME PITCH VAULT</text>
+      <text x="400" y="886" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="5" fill="#CBD5E1" fill-opacity="0.8">PRIME PITCH VAULT</text>
     </svg>`;
   }
-
-
-
 
   // --- 2. PORTRAIT 4:5 CARD REVEAL & 97-99 GOAT JACKPOT (800 x 1000) ---
   if (v === "reveal" || v === "goat") {
