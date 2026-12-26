@@ -26,8 +26,8 @@ export async function fetchGitHubAsset(relPath) {
   if (_assetCache.has(clean)) return _assetCache.get(clean);
 
   try {
-    const res = await fetch(`${GH_RAW_BASE}${clean}`, {
-      cf: { cacheTtl: 3600, cacheEverything: true }
+      const res = await fetch(`${GH_RAW_BASE}${clean}?v=2`, {
+      cf: { cacheTtl: 3600 }
     });
     if (!res.ok) return null;
     const ct = res.headers.get("content-type") || "";
