@@ -409,58 +409,32 @@ async function safeReveal(env, origin, chatId, msgId, imgPath, caption, reply_ma
 async function presentOpenedPack(env, origin, chatId, msgId, uid, clubName, pack, cards, triggeredPity) {
   const pid = randId();
   await env.DB.prepare(
-    "INSERT INTO club_pack_pending (id, user_id, pack_key, cards_json, mode, created_at) VALUES (?, ?, ?, ?, 'open', ?)"
-  ).bind(pid, uid, pack.key, JSON.stringify(cards.map((c) => c.id)), Date.now()).run();
+    "INSERT INTO club_pack_pending (id, user_id, pack_key, cards_json, mode, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+  ).bind(pid, uid, pack.key, JSON.stringify(cards.map((c) => c.id)), triggeredPity ? "pity" : "open", Date.now()).run();
 
   const best = [...cards].sort((a, b) => b.ovr - a.ovr)[0];
-  const rankLbl = best.ovr >= 99 ? "🚨 99 OVR GOAT"
-    : best.ovr >= 97 ? "🔥 GALACTICO"
-    : best.ovr >= 93 ? "👑 MYTHIC ICON"
-    : best.ovr >= 88 ? "💎 ELITE STAR"
-    : best.ovr >= 83 ? "⚡ PRO TIER" : "✨ STARTER";
+  const tierName = best.ovr >= 99 ? "GOAT"
+    : best.ovr >= 97 ? "GALACTICO"
+    : best.ovr >= 93 ? "MYTHIC"
+    : best.ovr >= 88 ? "ELITE"
+    : best.ovr >= 83 ? "EPIC" : "STARTER";
 
-  if (best && best.ovr >= 97) {
-    await broadcastGoatPull(env, origin, chatId, msgId, clubName, best, pack.name);
-  }
-
-  // --- MULTI-CARD (3x BOX / TURBO) REVEAL ---
-  if (cards.length > 1) {
-    const totalSell = cards.reduce((s, c) => s + quickSellByOvr(c.ovr), 0);
-    const listTxt = [...cards]
-      .sort((a, b) => b.ovr - a.ovr)
-      .map((c) => `• <b>${esc(c.name)}</b> — <b>${c.ovr} OVR</b> (${c.role})`)
-      .join("\n");
-    const cap =
-      `${rankLbl}  ·  <b>${pack.name.toUpperCase()} (${cards.length})</b>${triggeredPity ? "  ⚡ <i>PITY!</i>" : ""}\n` +
-      `<i>👆 Tap the shimmering card above to reveal your best pull!</i>\n\n` +
-      `${listTxt}`;
-    const kb = {
-      inline_keyboard: [
-        [{ text: `✅ Sign All ${cards.length}`, callback_data: `cv:pkeep:${uid}:${pid}` }],
-        [{ text: `🪙 Quick-Sell All (+${totalSell.toLocaleString()})`, callback_data: `cv:psell:${uid}:${pid}` }]
-      ]
-    };
-    return safeReveal(env, origin, chatId, msgId, `/img/clubshop?v=reveal&cid=${encodeURIComponent(best.id)}&club=${encodeURIComponent(clubName)}&t=${Date.now()}`, cap, kb, true);
-  }
-
-  // --- SINGLE 4:5 PORTRAIT SPARKLE REVEAL ---
-  const c = cards[0];
-  const dup = await findOwnedByName(env, uid, c.name);
-  const qs = quickSellByOvr(c.ovr);
-  const keepLbl = dup
-    ? (c.ovr > dup.card.ovr ? `⬆️ Promote (${c.ovr})` : "⚡ Upgrade (+1)")
-    : "✅ Sign to Club";
   const cap =
-    `${rankLbl}  ·  <b>${c.ovr} OVR</b>  ·  <code>${esc(c.nat)} · ${esc(c.role)}</code>${triggeredPity ? "  ⚡ <i>PITY!</i>" : ""}\n` +
-    `<i>👆 Tap the shimmering card above to reveal who you pulled!</i>\n\n` +
-    `📊 BAT <code>${c.bat}</code> · BWL <code>${c.bwl}</code> · CLT <code>${c.clutch}</code>`;
+    `✨ <b>WALKOUT DETECTED!</b>${triggeredPity ? "  ⚡ <i>93+ PITY</i>" : ""}\n` +
+    `🏟️ <b>${esc(best.nat)}  ·  ${esc(best.role)}</b>\n` +
+    `<i>${tierName} aura lighting up the tunnel...</i>`;
+
   const kb = {
     inline_keyboard: [[
-      { text: keepLbl, callback_data: `cv:pkeep:${uid}:${pid}` },
-      { text: `🪙 Quick-Sell (+${qs.toLocaleString()})`, callback_data: `cv:psell:${uid}:${pid}` }
+      { text: cards.length > 1 ? `✨ Reveal ${cards.length} Cards` : "✨ Reveal Player", callback_data: `cv:rev:${uid}:${pid}` }
     ]]
   };
-  return safeReveal(env, origin, chatId, msgId, `/img/clubshop?v=reveal&cid=${encodeURIComponent(c.id)}&club=${encodeURIComponent(clubName)}&t=${Date.now()}`, cap, kb, true);
+
+  return safeReveal(
+    env, origin, chatId, msgId,
+    `/img/clubshop?v=walkout&cid=${encodeURIComponent(best.id)}&t=${Date.now()}`,
+    cap, kb, false
+  );
 }
 
   // --- INSTANT PURE-SVG WALKOUT FLARE (0 EXTERNAL FETCHES · NEVER STUCK) ---
@@ -560,6 +534,60 @@ export async function handleClubVaultCallback(env, origin, cb) {
     return presentOpenedPack(env, origin, chatId, msgId, uid, user.club_name, pack, allCards, anyPity);
   }
 
+    if (act === "rev") {
+    const pid = parts[3];
+    const row = await env.DB.prepare("SELECT * FROM club_pack_pending WHERE id = ? AND user_id = ?").bind(pid, uid).first();
+    if (!row) return toast("Already revealed or claimed!", true);
+
+    const pack = VAULT_PACKS[row.pack_key] || VAULT_PACKS.starter;
+    const cards = JSON.parse(row.cards_json || "[]").map((id) => getCardById(id, 0)).filter(Boolean);
+    const best = [...cards].sort((a, b) => b.ovr - a.ovr)[0];
+    const triggeredPity = row.mode === "pity";
+
+    await toast("✨ Revealing...");
+
+    if (best && best.ovr >= 97) {
+      await broadcastGoatPull(env, origin, chatId, msgId, user.club_name, best, pack.name);
+    }
+
+    if (cards.length > 1) {
+      const totalSell = cards.reduce((s, c) => s + quickSellByOvr(c.ovr), 0);
+      const listTxt = [...cards]
+        .sort((a, b) => b.ovr - a.ovr)
+        .map((c) => `• <b>${esc(c.name)}</b> — <b>${c.ovr} OVR</b> (${c.role})`)
+        .join("\n");
+      const cap =
+        `${pack.ico} <b>${pack.name.toUpperCase()} (${cards.length} CARDS)</b>${triggeredPity ? "  ⚡ <i>93+ PITY!</i>" : ""}\n\n` +
+        `${listTxt}\n\n<i>Best pull shown above · Duplicates auto-upgrade (+1 OVR).</i>`;
+      const kb = {
+        inline_keyboard: [
+          [{ text: `✅ Sign All ${cards.length}`, callback_data: `cv:pkeep:${uid}:${pid}` }],
+          [{ text: `🪙 Quick-Sell All (+${totalSell.toLocaleString()})`, callback_data: `cv:psell:${uid}:${pid}` }]
+        ]
+      };
+      return safeReveal(env, origin, chatId, msgId, `/img/clubshop?v=reveal&cid=${encodeURIComponent(best.id)}&club=${encodeURIComponent(user.club_name)}&t=${Date.now()}`, cap, kb, false);
+    }
+
+    const c = cards[0];
+    const dup = await findOwnedByName(env, uid, c.name);
+    const qs = quickSellByOvr(c.ovr);
+    const psHtml = formatPlayStylesHtml(c);
+    const keepLbl = dup
+      ? (c.ovr > dup.card.ovr ? `⬆️ Promote (${c.ovr})` : "⚡ Upgrade (+1)")
+      : "✅ Sign to Club";
+    const cap =
+      `${pack.ico} <b>${esc(c.name.toUpperCase())}</b> — <b>${c.ovr} OVR</b>${triggeredPity ? "  ⚡ <i>93+ PITY!</i>" : ""}\n` +
+      `${psHtml ? `${psHtml}\n` : ""}🏏 BAT <code>${c.bat}</code> · ⚾ BWL <code>${c.bwl}</code> · 🔥 CLT <code>${c.clutch}</code>\n` +
+      `<i>${esc(c.nat)} · ${esc(c.role)} · Tradeable on /clubmarket</i>`;
+    const kb = {
+      inline_keyboard: [[
+        { text: keepLbl, callback_data: `cv:pkeep:${uid}:${pid}` },
+        { text: `🪙 Quick-Sell (+${qs.toLocaleString()})`, callback_data: `cv:psell:${uid}:${pid}` }
+      ]]
+    };
+    return safeReveal(env, origin, chatId, msgId, `/img/clubshop?v=reveal&cid=${encodeURIComponent(c.id)}&club=${encodeURIComponent(user.club_name)}&t=${Date.now()}`, cap, kb, false);
+  }
+  
   if (act === "pkeep" || act === "psell") {
     const pid = parts[3];
     const row = await env.DB.prepare("SELECT * FROM club_pack_pending WHERE id = ? AND user_id = ?").bind(pid, uid).first();
@@ -618,118 +646,60 @@ export async function renderClubVaultSvg(env, sp) {
   const FONT = "system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
   // --- 1. INSTANT PURE-SVG WALKOUT FLARE (0 EXTERNAL FETCHES · NEVER STUCK) ---
-    // --- 1. AAA METALLIC SHIELD WALKOUT TUNNEL (800 x 1000 PORTRAIT) ---
+      // --- 1. MINIMALIST AURA WALKOUT (PURE SVG · INSTANT · ZERO STUCK) ---
   if (v === "walkout") {
     const c = getCardById(sp.get("cid") || "", 0) || getAllCards()[0];
-    const isGoat = c.ovr >= 97;
-    const bgUri = await fetchGitHubAsset(isGoat ? "assets/shop/walkout_goat.jpg" : "assets/shop/walkout_elite.jpg");
     const pss = getCardPlayStyles(c);
 
     const tier = c.ovr >= 99
-      ? { rank: "99 OVR GOAT", badge: "GOAT TIER", c1: "#FEF08A", c2: "#EAB308", glow: "#FDE047" }
+      ? { label: "GOAT", glow: "#FDE047", rim: "#FACC15", text: "#FEF08A" }
       : c.ovr >= 97
-      ? { rank: "GALACTICO WALKOUT", badge: "GALACTICO", c1: "#FDE047", c2: "#F97316", glow: "#FACC15" }
+      ? { label: "GALACTICO", glow: "#FB923C", rim: "#F97316", text: "#FED7AA" }
       : c.ovr >= 93
-      ? { rank: "MYTHIC ICON WALKOUT", badge: "MYTHIC ICON", c1: "#FDE68A", c2: "#D97706", glow: "#F59E0B" }
+      ? { label: "MYTHIC", glow: "#F43F5E", rim: "#E11D48", text: "#FDA4AF" }
       : c.ovr >= 88
-      ? { rank: "ELITE STAR WALKOUT", badge: "ELITE STAR", c1: "#E9D5FF", c2: "#9333EA", glow: "#C084FC" }
+      ? { label: "ELITE", glow: "#C084FC", rim: "#9333EA", text: "#E9D5FF" }
       : c.ovr >= 83
-      ? { rank: "PRO TIER SIGNING", badge: "PRO CARD", c1: "#BAE6FD", c2: "#0284C7", glow: "#38BDF8" }
-      : { rank: "ACADEMY STARTER", badge: "STARTER", c1: "#CBD5E1", c2: "#475569", glow: "#94A3B8" };
+      ? { label: "EPIC", glow: "#34D399", rim: "#10B981", text: "#6EE7B7" }
+      : { label: "STARTER", glow: "#38BDF8", rim: "#0284C7", text: "#BAE6FD" };
 
     const nat = String(c.nat || "INT").toUpperCase();
     const role = String(c.role || "BAT").toUpperCase();
     const subTag = pss.length
-      ? `${pss[0].short}${pss[0].suffix}`.toUpperCase()
-      : String(c.edition || "PRIME EDITION").toUpperCase();
+      ? `${role}  ·  ${pss[0].short}${pss[0].suffix}`.toUpperCase()
+      : `${role}  ·  CLUB STAR`;
 
     return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="0 0 800 1000">
       <defs>
-        <radialGradient id="wkBg" cx="50%" cy="44%" r="58%">
-          <stop offset="0%" stop-color="${tier.glow}" stop-opacity="0.42"/>
-          <stop offset="55%" stop-color="${tier.c2}" stop-opacity="0.12"/>
-          <stop offset="100%" stop-color="#04070F" stop-opacity="0.96"/>
+        <radialGradient id="auraCore" cx="50%" cy="46%" r="54%">
+          <stop offset="0%" stop-color="${tier.glow}" stop-opacity="0.72"/>
+          <stop offset="42%" stop-color="${tier.rim}" stop-opacity="0.34"/>
+          <stop offset="78%" stop-color="${tier.rim}" stop-opacity="0.08"/>
+          <stop offset="100%" stop-color="#050811" stop-opacity="1"/>
         </radialGradient>
-        <linearGradient id="wkBeam" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="${tier.c1}" stop-opacity="0.34"/>
-          <stop offset="100%" stop-color="${tier.c2}" stop-opacity="0"/>
-        </linearGradient>
-        <linearGradient id="wkRim" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stop-color="${tier.c1}"/>
-          <stop offset="48%" stop-color="#FFFFFF"/>
-          <stop offset="100%" stop-color="${tier.c2}"/>
-        </linearGradient>
-        <linearGradient id="wkOvr" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#FFFFFF"/>
-          <stop offset="55%" stop-color="${tier.c1}"/>
-          <stop offset="100%" stop-color="${tier.c2}"/>
-        </linearGradient>
-        <linearGradient id="wkGlass" x1="0%" y1="0%" x2="0%" y2="100%">
-          <stop offset="0%" stop-color="#111827" stop-opacity="0.92"/>
-          <stop offset="100%" stop-color="#050811" stop-opacity="0.97"/>
-        </linearGradient>
-        <clipPath id="wkShieldClip">
-          <path d="M 400 186 L 642 256 L 620 638 Q 612 762 400 854 Q 188 762 180 638 L 158 256 Z"/>
-        </clipPath>
       </defs>
 
-      <rect width="800" height="1000" fill="#04070F"/>
-      ${bgUri ? `<image href="${bgUri}" x="0" y="0" width="800" height="1000" preserveAspectRatio="xMidYMid slice"/>` : ""}
-      <rect width="800" height="1000" fill="#04070F" fill-opacity="${isGoat ? 0.50 : 0.62}"/>
-      <rect width="800" height="1000" fill="url(#wkBg)"/>
+      <rect width="800" height="1000" fill="#050811"/>
+      <rect width="800" height="1000" fill="url(#auraCore)"/>
 
-      <!-- Stadium Vertical Light Beams -->
-      <polygon points="400,0 130,1000 320,1000" fill="url(#wkBeam)"/>
-      <polygon points="400,0 480,1000 670,1000" fill="url(#wkBeam)"/>
-      <polygon points="400,0 320,1000 480,1000" fill="url(#wkBeam)" fill-opacity="0.7"/>
+      <!-- Sleek Outer Rounded Border -->
+      <rect x="26" y="26" width="748" height="948" rx="34" fill="none" stroke="${tier.rim}" stroke-opacity="0.65" stroke-width="2.4"/>
 
-      <!-- Outer Metallic Frame -->
-      <rect x="22" y="22" width="756" height="956" rx="28" fill="none" stroke="url(#wkRim)" stroke-opacity="0.65" stroke-width="2.5"/>
-      <rect x="34" y="34" width="732" height="932" rx="22" fill="none" stroke="${tier.glow}" stroke-opacity="0.22" stroke-width="1.2"/>
+      <!-- Subtle Minimalist Center Hexagon -->
+      <polygon points="400,210 620,335 620,585 400,710 180,585 180,335" fill="${tier.glow}" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="1.8"/>
+      <polygon points="400,234 598,348 598,572 400,686 202,572 202,348" fill="none" stroke="${tier.text}" stroke-opacity="0.12" stroke-width="1.2"/>
 
-      <!-- Top Header -->
-      <text x="400" y="84" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="5" fill="#94A3B8">PRIME PITCH  ·  WALKOUT TUNNEL</text>
-      <text x="400" y="138" text-anchor="middle" font-family="${FONT}" font-size="38" font-weight="900" letter-spacing="2.5" fill="url(#wkOvr)">${esc(tier.rank)}</text>
+      <!-- Crisp Minimalist Typography -->
+      <text x="400" y="366" text-anchor="middle" font-family="${FONT}" font-size="24" font-weight="900" letter-spacing="6" fill="${tier.text}">${esc(tier.label)}  ·  ${esc(nat)}</text>
+      <text x="400" y="516" text-anchor="middle" font-family="${FONT}" font-size="144" font-weight="900" fill="#FFFFFF">${c.ovr}</text>
+      <text x="400" y="582" text-anchor="middle" font-family="${FONT}" font-size="24" font-weight="800" letter-spacing="4" fill="#E2E8F0">${esc(subTag)}</text>
 
-      <!-- Center Metallic Shield Crest -->
-      <path d="M 400 174 L 654 248 L 632 642 Q 624 772 400 868 Q 176 772 168 642 L 146 248 Z" fill="${tier.glow}" fill-opacity="0.16"/>
-      <path d="M 400 186 L 642 256 L 620 638 Q 612 762 400 854 Q 188 762 180 638 L 158 256 Z" fill="url(#wkGlass)" stroke="url(#wkRim)" stroke-width="5"/>
-      <g clip-path="url(#wkShieldClip)">
-        <polygon points="120,180 340,180 180,860 40,860" fill="#FFFFFF" fill-opacity="0.045"/>
-        <polygon points="440,180 510,180 350,860 280,860" fill="${tier.c1}" fill-opacity="0.06"/>
-      </g>
-      <path d="M 400 202 L 626 268 L 605 632 Q 598 746 400 834 Q 202 746 195 632 L 174 268 Z" fill="none" stroke="${tier.glow}" stroke-opacity="0.35" stroke-width="1.5"/>
-
-      <!-- Rank Pill Inside Shield -->
-      <rect x="262" y="268" width="276" height="48" rx="24" fill="url(#wkRim)"/>
-      <text x="400" y="300" text-anchor="middle" font-family="${FONT}" font-size="21" font-weight="900" letter-spacing="2.5" fill="#050811">${esc(tier.badge)}</text>
-
-      <!-- Giant Metallic OVR -->
-      <text x="405" y="505" text-anchor="middle" font-family="${FONT}" font-size="184" font-weight="900" fill="#000000" fill-opacity="0.55">${c.ovr}</text>
-      <text x="400" y="498" text-anchor="middle" font-family="${FONT}" font-size="184" font-weight="900" fill="url(#wkOvr)">${c.ovr}</text>
-      <text x="400" y="542" text-anchor="middle" font-family="${FONT}" font-size="18" font-weight="900" letter-spacing="6" fill="${tier.c1}">OVERALL RATING</text>
-
-      <!-- Divider -->
-      <line x1="230" y1="572" x2="570" y2="572" stroke="url(#wkRim)" stroke-opacity="0.55" stroke-width="2"/>
-
-      <!-- Nation & Role Capsules -->
-      <rect x="220" y="598" width="166" height="104" rx="18" fill="#0B1221" stroke="${tier.glow}" stroke-opacity="0.7" stroke-width="2"/>
-      <text x="303" y="630" text-anchor="middle" font-family="${FONT}" font-size="14" font-weight="900" letter-spacing="3" fill="#94A3B8">NATION</text>
-      <text x="303" y="682" text-anchor="middle" font-family="${FONT}" font-size="44" font-weight="900" fill="#FFFFFF">${esc(nat)}</text>
-
-      <rect x="414" y="598" width="166" height="104" rx="18" fill="#0B1221" stroke="${tier.glow}" stroke-opacity="0.7" stroke-width="2"/>
-      <text x="497" y="630" text-anchor="middle" font-family="${FONT}" font-size="14" font-weight="900" letter-spacing="3" fill="#94A3B8">ROLE</text>
-      <text x="497" y="682" text-anchor="middle" font-family="${FONT}" font-size="44" font-weight="900" fill="${tier.c1}">${esc(role)}</text>
-
-      <!-- PlayStyle / Edition Teaser -->
-      <text x="400" y="766" text-anchor="middle" font-family="${FONT}" font-size="20" font-weight="900" letter-spacing="2.5" fill="${pss.length ? pss[0].color : tier.c1}">${esc(subTag)}</text>
-
-      <!-- Bottom Reveal Status -->
-      <rect x="220" y="906" width="360" height="8" rx="4" fill="#1E293B"/>
-      <rect x="220" y="906" width="270" height="8" rx="4" fill="url(#wkRim)"/>
-      <text x="400" y="948" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="4" fill="#CBD5E1">UNLOCKING PLAYER IDENTITY...</text>
+      <!-- Clean Footer -->
+      <text x="400" y="882" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="5" fill="#94A3B8" fill-opacity="0.85">PRIME PITCH VAULT</text>
     </svg>`;
   }
+
+
 
 
   // --- 2. PORTRAIT 4:5 CARD REVEAL & 97-99 GOAT JACKPOT (800 x 1000) ---
