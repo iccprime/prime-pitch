@@ -464,69 +464,6 @@ async function presentOpenedPack(env, origin, chatId, msgId, uid, clubName, pack
 }
 
   // --- INSTANT PURE-SVG WALKOUT FLARE (0 EXTERNAL FETCHES · NEVER STUCK) ---
-    // --- AAA SHIELD WALKOUT TUNNEL (RANK + OVR + NATION + ROLE · NEVER STUCK) ---
-  try {
-    const rankLbl = best.ovr >= 99 ? "🚨 99 OVR GOAT WALKOUT!"
-      : best.ovr >= 97 ? "🔥 GALACTICO WALKOUT!"
-      : best.ovr >= 93 ? "👑 MYTHIC ICON WALKOUT!"
-      : best.ovr >= 88 ? "💎 ELITE STAR WALKOUT!"
-      : best.ovr >= 83 ? "⚡ PRO TIER PACK!" : "✨ STARTER PACK!";
-    const flareCap = `${rankLbl}\n⭐ <b>${best.ovr} OVR</b>  ·  <code>${esc(best.nat)} · ${esc(best.role)}</code>\n<i>Revealing player card...</i>`;
-    await tg(env, "editMessageMedia", {
-      chat_id: chatId, message_id: msgId,
-      media: {
-        type: "photo",
-        media: cardPngUrl(origin, `/img/clubshop?v=walkout&cid=${encodeURIComponent(best.id)}&t=${Date.now()}`),
-        caption: flareCap,
-        parse_mode: "HTML"
-      }
-    });
-    await sleep(1100);
-  } catch {}
-
-  if (best && best.ovr >= 97) {
-    await broadcastGoatPull(env, origin, chatId, msgId, clubName, best, pack.name);
-  }
-
-  // --- MULTI-CARD (3x BOX / TURBO) REVEAL ---
-  if (cards.length > 1) {
-    const totalSell = cards.reduce((s, c) => s + quickSellByOvr(c.ovr), 0);
-    const listTxt = [...cards]
-      .sort((a, b) => b.ovr - a.ovr)
-      .map((c) => `• <b>${esc(c.name)}</b> — <b>${c.ovr} OVR</b> (${c.role})`)
-      .join("\n");
-    const cap =
-      `${pack.ico} <b>${pack.name.toUpperCase()} (${cards.length} CARDS)</b>${triggeredPity ? "  ⚡ <i>93+ PITY!</i>" : ""}\n\n` +
-      `${listTxt}\n\n<i>Best pull shown above · Duplicates auto-upgrade (+1 OVR).</i>`;
-    const kb = {
-      inline_keyboard: [
-        [{ text: `✅ Sign All ${cards.length}`, callback_data: `cv:pkeep:${uid}:${pid}` }],
-        [{ text: `🪙 Quick-Sell All (+${totalSell.toLocaleString()})`, callback_data: `cv:psell:${uid}:${pid}` }]
-      ]
-    };
-    return safeReveal(env, origin, chatId, msgId, `/img/clubshop?v=reveal&cid=${encodeURIComponent(best.id)}&club=${encodeURIComponent(clubName)}&t=${Date.now()}`, cap, kb);
-  }
-
-  // --- SINGLE 4:5 PORTRAIT REVEAL ---
-  const c = cards[0];
-  const dup = await findOwnedByName(env, uid, c.name);
-  const qs = quickSellByOvr(c.ovr);
-  const psHtml = formatPlayStylesHtml(c);
-  const keepLbl = dup
-    ? (c.ovr > dup.card.ovr ? `⬆️ Promote (${c.ovr})` : "⚡ Upgrade (+1)")
-    : "✅ Sign to Club";
-  const cap =
-    `${pack.ico} <b>${esc(c.name.toUpperCase())}</b> — <b>${c.ovr} OVR</b>${triggeredPity ? "  ⚡ <i>93+ PITY!</i>" : ""}\n` +
-    `${psHtml ? `${psHtml}\n` : ""}🏏 BAT <code>${c.bat}</code> · ⚾ BWL <code>${c.bwl}</code> · 🔥 CLT <code>${c.clutch}</code>\n` +
-    `<i>${esc(c.nat)} · ${esc(c.role)} · Tradeable on /clubmarket</i>`;
-  const kb = {
-    inline_keyboard: [[
-      { text: keepLbl, callback_data: `cv:pkeep:${uid}:${pid}` },
-      { text: `🪙 Quick-Sell (+${qs.toLocaleString()})`, callback_data: `cv:psell:${uid}:${pid}` }
-    ]]
-  };
-  return safeReveal(env, origin, chatId, msgId, `/img/clubshop?v=reveal&cid=${encodeURIComponent(c.id)}&club=${encodeURIComponent(clubName)}&t=${Date.now()}`, cap, kb);
-
 
 // =========================================================================
 // 7. CALLBACK HANDLER
