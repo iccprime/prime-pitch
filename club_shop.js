@@ -86,3 +86,37 @@ export async function renderClubShopSvg(env, params) {
   }
   return renderClubVaultSvg(env, params);
 }
+import { getCardById } from "./club_pool.js";
+import { normName } from "./club_vault.js";
+
+export async function sanitizeUserXi(env, userId) {
+  const uid = String(userId);
+  const res = await env.DB.prepare(
+    "SELECT uid, card_id, xi_slot, upgrade FROM club_cards WHERE user_id = ? AND xi_slot > 0 ORDER BY xi_slot ASC, upgrade DESC, uid ASC"
+  ).bind(uid).all();
+  const seenNames = new Set(), seenSlots = new Set();
+  const demote = [];
+  for (const r of res.results || []) {
+    const c = getCardById(r.card_id, r.upgrade || 0);
+    const nm = c ? normName(c.name) : `id:${r.card_id}`;
+    if (seenNames.has(nm) || seenSlots.has(r.xi_slot) || r.xi_slot > 11) {
+      demote.push(r.uid);
+    } else {
+      seenNames.add(nm);
+      seenSlots.add(r.xi_slot);
+    }
+  }
+  for (const id of demote) {
+    await env.DB.prepare("UPDATE club_cards SET xi_slot = 0 WHERE uid = ?").bind(id).run();
+  }
+  return demote.length;
+}
+
+export async function sanitizeAllClubsXi(env) {
+  const res = await env.DB.prepare("SELECT DISTINCT user_id FROM club_cards WHERE xi_slot > 0").all();
+  let fixed = 0;
+  for (const r of res.results || []) {
+    fixed += await sanitizeUserXi(env, r.user_id);
+  }
+  return { users: (res.results || []).length, fixed };
+}
