@@ -412,10 +412,14 @@ async function presentOpenedPack(env, origin, chatId, msgId, uid, clubName, pack
   const best = [...cards].sort((a, b) => b.ovr - a.ovr)[0];
 
   // --- INSTANT PURE-SVG WALKOUT FLARE (0 EXTERNAL FETCHES · NEVER STUCK) ---
+    // --- AAA SHIELD WALKOUT TUNNEL (RANK + OVR + NATION + ROLE · NEVER STUCK) ---
   try {
-    const flareCap = best.ovr >= 97
-      ? `🚨 <b>GALACTICO WALKOUT DETECTED!</b>\n<i>${esc(best.nat)} · ${esc(best.role)} · Unlocking...</i>`
-      : `✨ <b>OPENING ${esc(pack.name.toUpperCase())}...</b>\n<i>${esc(best.nat)} · ${esc(best.role)} · Revealing card...</i>`;
+    const rankLbl = best.ovr >= 99 ? "🚨 99 OVR GOAT WALKOUT!"
+      : best.ovr >= 97 ? "🔥 GALACTICO WALKOUT!"
+      : best.ovr >= 93 ? "👑 MYTHIC ICON WALKOUT!"
+      : best.ovr >= 88 ? "💎 ELITE STAR WALKOUT!"
+      : best.ovr >= 83 ? "⚡ PRO TIER PACK!" : "✨ STARTER PACK!";
+    const flareCap = `${rankLbl}\n⭐ <b>${best.ovr} OVR</b>  ·  <code>${esc(best.nat)} · ${esc(best.role)}</code>\n<i>Revealing player card...</i>`;
     await tg(env, "editMessageMedia", {
       chat_id: chatId, message_id: msgId,
       media: {
@@ -625,33 +629,119 @@ export async function renderClubVaultSvg(env, sp) {
   const FONT = "system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
   // --- 1. INSTANT PURE-SVG WALKOUT FLARE (0 EXTERNAL FETCHES · NEVER STUCK) ---
+    // --- 1. AAA METALLIC SHIELD WALKOUT TUNNEL (800 x 1000 PORTRAIT) ---
   if (v === "walkout") {
     const c = getCardById(sp.get("cid") || "", 0) || getAllCards()[0];
     const isGoat = c.ovr >= 97;
-    const isElite = c.ovr >= 93;
-    const col = c.ovr >= 99 ? "#FDE047" : isGoat ? "#FACC15" : isElite ? "#A855F7" : "#38BDF8";
-    const tier = c.ovr >= 99 ? "99 OVR GOAT WALKOUT!" : isGoat ? "GALACTICO WALKOUT!" : isElite ? "ELITE ICON WALKOUT" : "CLUB PACK OPENING";
+    const bgUri = await fetchGitHubAsset(isGoat ? "assets/shop/walkout_goat.jpg" : "assets/shop/walkout_elite.jpg");
+    const pss = getCardPlayStyles(c);
+
+    const tier = c.ovr >= 99
+      ? { rank: "99 OVR GOAT", badge: "GOAT TIER", c1: "#FEF08A", c2: "#EAB308", glow: "#FDE047" }
+      : c.ovr >= 97
+      ? { rank: "GALACTICO WALKOUT", badge: "GALACTICO", c1: "#FDE047", c2: "#F97316", glow: "#FACC15" }
+      : c.ovr >= 93
+      ? { rank: "MYTHIC ICON WALKOUT", badge: "MYTHIC ICON", c1: "#FDE68A", c2: "#D97706", glow: "#F59E0B" }
+      : c.ovr >= 88
+      ? { rank: "ELITE STAR WALKOUT", badge: "ELITE STAR", c1: "#E9D5FF", c2: "#9333EA", glow: "#C084FC" }
+      : c.ovr >= 83
+      ? { rank: "PRO TIER SIGNING", badge: "PRO CARD", c1: "#BAE6FD", c2: "#0284C7", glow: "#38BDF8" }
+      : { rank: "ACADEMY STARTER", badge: "STARTER", c1: "#CBD5E1", c2: "#475569", glow: "#94A3B8" };
+
     const nat = String(c.nat || "INT").toUpperCase();
+    const role = String(c.role || "BAT").toUpperCase();
+    const subTag = pss.length
+      ? `${pss[0].short}${pss[0].suffix}`.toUpperCase()
+      : String(c.edition || "PRIME EDITION").toUpperCase();
 
     return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="0 0 800 1000">
       <defs>
-        <radialGradient id="wfGlow" cx="50%" cy="46%" r="54%">
-          <stop offset="0%" stop-color="${col}" stop-opacity="0.52"/>
-          <stop offset="55%" stop-color="${col}" stop-opacity="0.14"/>
-          <stop offset="100%" stop-color="#050811" stop-opacity="1"/>
+        <radialGradient id="wkBg" cx="50%" cy="44%" r="58%">
+          <stop offset="0%" stop-color="${tier.glow}" stop-opacity="0.42"/>
+          <stop offset="55%" stop-color="${tier.c2}" stop-opacity="0.12"/>
+          <stop offset="100%" stop-color="#04070F" stop-opacity="0.96"/>
         </radialGradient>
+        <linearGradient id="wkBeam" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="${tier.c1}" stop-opacity="0.34"/>
+          <stop offset="100%" stop-color="${tier.c2}" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="wkRim" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="${tier.c1}"/>
+          <stop offset="48%" stop-color="#FFFFFF"/>
+          <stop offset="100%" stop-color="${tier.c2}"/>
+        </linearGradient>
+        <linearGradient id="wkOvr" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#FFFFFF"/>
+          <stop offset="55%" stop-color="${tier.c1}"/>
+          <stop offset="100%" stop-color="${tier.c2}"/>
+        </linearGradient>
+        <linearGradient id="wkGlass" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#111827" stop-opacity="0.92"/>
+          <stop offset="100%" stop-color="#050811" stop-opacity="0.97"/>
+        </linearGradient>
+        <clipPath id="wkShieldClip">
+          <path d="M 400 186 L 642 256 L 620 638 Q 612 762 400 854 Q 188 762 180 638 L 158 256 Z"/>
+        </clipPath>
       </defs>
-      <rect width="800" height="1000" fill="#050811"/>
-      <rect width="800" height="1000" fill="url(#wfGlow)"/>
-      <rect x="24" y="24" width="752" height="952" rx="30" fill="none" stroke="${col}" stroke-width="3" stroke-opacity="0.8"/>
-      <polygon points="400,150 560,460 400,770 240,460" fill="${col}" fill-opacity="0.12" stroke="${col}" stroke-width="2.5"/>
-      <text x="400" y="108" text-anchor="middle" font-family="${FONT}" font-size="22" font-weight="900" letter-spacing="4" fill="${col}">${tier}</text>
-      <text x="400" y="435" text-anchor="middle" font-family="${FONT}" font-size="112" font-weight="900" fill="#FFFFFF">${esc(nat)}</text>
-      <rect x="275" y="485" width="250" height="76" rx="18" fill="#070B14" stroke="${col}" stroke-width="2.5"/>
-      <text x="400" y="536" text-anchor="middle" font-family="${FONT}" font-size="38" font-weight="900" fill="${col}">${esc(c.role)}</text>
-      <text x="400" y="885" text-anchor="middle" font-family="${FONT}" font-size="22" font-weight="900" letter-spacing="3" fill="#CBD5E1">UNLOCKING PLAYER CARD...</text>
+
+      <rect width="800" height="1000" fill="#04070F"/>
+      ${bgUri ? `<image href="${bgUri}" x="0" y="0" width="800" height="1000" preserveAspectRatio="xMidYMid slice"/>` : ""}
+      <rect width="800" height="1000" fill="#04070F" fill-opacity="${isGoat ? 0.50 : 0.62}"/>
+      <rect width="800" height="1000" fill="url(#wkBg)"/>
+
+      <!-- Stadium Vertical Light Beams -->
+      <polygon points="400,0 130,1000 320,1000" fill="url(#wkBeam)"/>
+      <polygon points="400,0 480,1000 670,1000" fill="url(#wkBeam)"/>
+      <polygon points="400,0 320,1000 480,1000" fill="url(#wkBeam)" fill-opacity="0.7"/>
+
+      <!-- Outer Metallic Frame -->
+      <rect x="22" y="22" width="756" height="956" rx="28" fill="none" stroke="url(#wkRim)" stroke-opacity="0.65" stroke-width="2.5"/>
+      <rect x="34" y="34" width="732" height="932" rx="22" fill="none" stroke="${tier.glow}" stroke-opacity="0.22" stroke-width="1.2"/>
+
+      <!-- Top Header -->
+      <text x="400" y="84" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="5" fill="#94A3B8">PRIME PITCH  ·  WALKOUT TUNNEL</text>
+      <text x="400" y="138" text-anchor="middle" font-family="${FONT}" font-size="38" font-weight="900" letter-spacing="2.5" fill="url(#wkOvr)">${esc(tier.rank)}</text>
+
+      <!-- Center Metallic Shield Crest -->
+      <path d="M 400 174 L 654 248 L 632 642 Q 624 772 400 868 Q 176 772 168 642 L 146 248 Z" fill="${tier.glow}" fill-opacity="0.16"/>
+      <path d="M 400 186 L 642 256 L 620 638 Q 612 762 400 854 Q 188 762 180 638 L 158 256 Z" fill="url(#wkGlass)" stroke="url(#wkRim)" stroke-width="5"/>
+      <g clip-path="url(#wkShieldClip)">
+        <polygon points="120,180 340,180 180,860 40,860" fill="#FFFFFF" fill-opacity="0.045"/>
+        <polygon points="440,180 510,180 350,860 280,860" fill="${tier.c1}" fill-opacity="0.06"/>
+      </g>
+      <path d="M 400 202 L 626 268 L 605 632 Q 598 746 400 834 Q 202 746 195 632 L 174 268 Z" fill="none" stroke="${tier.glow}" stroke-opacity="0.35" stroke-width="1.5"/>
+
+      <!-- Rank Pill Inside Shield -->
+      <rect x="262" y="268" width="276" height="48" rx="24" fill="url(#wkRim)"/>
+      <text x="400" y="300" text-anchor="middle" font-family="${FONT}" font-size="21" font-weight="900" letter-spacing="2.5" fill="#050811">${esc(tier.badge)}</text>
+
+      <!-- Giant Metallic OVR -->
+      <text x="405" y="505" text-anchor="middle" font-family="${FONT}" font-size="184" font-weight="900" fill="#000000" fill-opacity="0.55">${c.ovr}</text>
+      <text x="400" y="498" text-anchor="middle" font-family="${FONT}" font-size="184" font-weight="900" fill="url(#wkOvr)">${c.ovr}</text>
+      <text x="400" y="542" text-anchor="middle" font-family="${FONT}" font-size="18" font-weight="900" letter-spacing="6" fill="${tier.c1}">OVERALL RATING</text>
+
+      <!-- Divider -->
+      <line x1="230" y1="572" x2="570" y2="572" stroke="url(#wkRim)" stroke-opacity="0.55" stroke-width="2"/>
+
+      <!-- Nation & Role Capsules -->
+      <rect x="220" y="598" width="166" height="104" rx="18" fill="#0B1221" stroke="${tier.glow}" stroke-opacity="0.7" stroke-width="2"/>
+      <text x="303" y="630" text-anchor="middle" font-family="${FONT}" font-size="14" font-weight="900" letter-spacing="3" fill="#94A3B8">NATION</text>
+      <text x="303" y="682" text-anchor="middle" font-family="${FONT}" font-size="44" font-weight="900" fill="#FFFFFF">${esc(nat)}</text>
+
+      <rect x="414" y="598" width="166" height="104" rx="18" fill="#0B1221" stroke="${tier.glow}" stroke-opacity="0.7" stroke-width="2"/>
+      <text x="497" y="630" text-anchor="middle" font-family="${FONT}" font-size="14" font-weight="900" letter-spacing="3" fill="#94A3B8">ROLE</text>
+      <text x="497" y="682" text-anchor="middle" font-family="${FONT}" font-size="44" font-weight="900" fill="${tier.c1}">${esc(role)}</text>
+
+      <!-- PlayStyle / Edition Teaser -->
+      <text x="400" y="766" text-anchor="middle" font-family="${FONT}" font-size="20" font-weight="900" letter-spacing="2.5" fill="${pss.length ? pss[0].color : tier.c1}">${esc(subTag)}</text>
+
+      <!-- Bottom Reveal Status -->
+      <rect x="220" y="906" width="360" height="8" rx="4" fill="#1E293B"/>
+      <rect x="220" y="906" width="270" height="8" rx="4" fill="url(#wkRim)"/>
+      <text x="400" y="948" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="900" letter-spacing="4" fill="#CBD5E1">UNLOCKING PLAYER IDENTITY...</text>
     </svg>`;
   }
+
 
   // --- 2. PORTRAIT 4:5 CARD REVEAL & 97-99 GOAT JACKPOT (800 x 1000) ---
   if (v === "reveal" || v === "goat") {
