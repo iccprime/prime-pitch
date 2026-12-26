@@ -526,7 +526,7 @@ async function presentOpenedPack(env, origin, chatId, msgId, uid, clubName, pack
     ]]
   };
   return safeReveal(env, origin, chatId, msgId, `/img/clubshop?v=reveal&cid=${encodeURIComponent(c.id)}&club=${encodeURIComponent(clubName)}&t=${Date.now()}`, cap, kb);
-}
+
 
 // =========================================================================
 // 7. CALLBACK HANDLER
