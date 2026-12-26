@@ -508,12 +508,6 @@ export async function handleClubShopCallback(env, origin, cb) {
     const isBig = c.rarity === R_E || c.rarity === R_I;
     const rm = RARITY_META[c.rarity] || { name: "CARD", color: "#D4AF37" };
 
-    if (isBig) {
-      await swapMedia(`/img/clubshop?v=walkout&step=1&cid=${encodeURIComponent(c.id)}&t=${Date.now()}`, `✨  <b>WALKOUT DETECTED!</b>\n<i>${rm.name} aura lighting up the tunnel...</i>`, { inline_keyboard: [] });
-      await sleep(1300);
-    }
-        await swapMedia(`/img/clubshop?v=walkout&step=2&cid=${encodeURIComponent(c.id)}&t=${Date.now()}`, `🏟️  <b>${esc(c.nat)}  ·  ${esc(c.role)}</b>\n<i>Stepping out onto the turf...</i>`, { inline_keyboard: [] });
-    await sleep(1200);
 
         const dup = await findOwnedByName(env, uid, c.name);
     const qs = quickSellValue(pack, c);
