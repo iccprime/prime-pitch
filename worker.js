@@ -15,6 +15,7 @@ import { CLUB_FORGE_SQLS, showClubForge, handleClubForgeCallback, renderClubForg
 import { CLUB_TOUR_PROGRESS_SQLS, showClubHQ, handleClubHqCallback, renderClubHqSvg } from "./club_hq.js";
 import { CLUB_POOL, unpackCard } from "./club_pool.js";
 import { showTourStats, showTourGlobal, handleTourGlobalCallback, renderMilestoneSvg as renderTourMilestoneSvg, renderTourGlobalSvg } from "./club_tour_global.js";
+import { CLUB_SHOP_SQLS, showClubShop, showClubMarket, showPackVault, startClubTrade, handleTradeCustomReply, handleClubShopCallback, handleClubVaultCallback, renderClubShopSvg } from "./club_shop.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 const MAINTENANCE = true;
@@ -284,6 +285,7 @@ async function handleMessage(env, origin, msg) {
     if (cmd === "/resume") return resumeClubMatch(env, origin, chatId);
   if (cmd === "/forfeit") return forfeitClubMatch(env, chatId, userId, name);
     if (cmd === "/clubshop") return showClubShop(env, origin, chatId, userId, name, msg.message_id);
+    if (cmd === "/packs" || cmd === "/clubpacks") return showPackVault(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/clubmarket") return showClubMarket(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/clubtrade") return startClubTrade(env, chatId, userId, name, msg);
     if (cmd === "/clubtarget") return showClubTarget(env, origin, chatId, userId, name, text.replace(/^\/clubtarget(?:@\S+)?\s*/i, ""), msg.message_id);
@@ -445,6 +447,7 @@ async function handleCallback(env, origin, cb) {
     if (data.startsWith("cb:")) return handleClubCallback(env, origin, cb);
     if (data.startsWith("cm:")) return handleClubMatchCallback(env, origin, cb);
     if (data.startsWith("cs:")) return handleClubShopCallback(env, origin, cb);
+    if (data.startsWith("cv:")) return handleClubVaultCallback(env, origin, cb);
     if (data.startsWith("pd:")) return handlePrimeDraftCallback(env, origin, cb);
     if (data.startsWith("ct:")) return handleClubTargetCallback(env, origin, cb);
     if (data.startsWith("cq:")) return handleClubQuestCallback(env, origin, cb);
