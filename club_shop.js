@@ -530,7 +530,16 @@ export async function handleClubShopCallback(env, origin, cb) {
         { text: `💸 Quick-Sell (+${qs} 🪙)`, callback_data: `cs:psell:${uid}:${pid}` }
       ]]
     };
-    return swapMedia(`/img/clubcard?cid=${encodeURIComponent(c.id)}&t=${Date.now()}`, cap, kb);
+        const res = await swapMedia(`/img/clubcard?cid=${encodeURIComponent(c.id)}&t=${Date.now()}`, cap, kb);
+    if (!res?.ok) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const retry = await swapMedia(`/img/clubcard?cid=${encodeURIComponent(c.id)}&t=${Date.now()}`, cap, kb);
+      if (!retry?.ok) {
+        return tg(env, "editMessageCaption", { chat_id: chatId, message_id: msgId, caption: cap, parse_mode: "HTML", reply_markup: kb });
+      }
+      return retry;
+    }
+    return res;
   }
 
   // --- KEEP OR QUICK-SELL PULLED PACK ---
