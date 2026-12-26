@@ -524,16 +524,23 @@ export async function handleClubShopCallback(env, origin, cb) {
         { text: `💸 Quick-Sell (+${qs} 🪙)`, callback_data: `cs:psell:${uid}:${pid}` }
       ]]
     };
-        const res = await swapMedia(`/img/clubcard?cid=${encodeURIComponent(c.id)}&t=${Date.now()}`, cap, kb);
-    if (!res?.ok) {
-      await new Promise((r) => setTimeout(r, 1500));
-      const retry = await swapMedia(`/img/clubcard?cid=${encodeURIComponent(c.id)}&t=${Date.now()}`, cap, kb);
-      if (!retry?.ok) {
-        return tg(env, "editMessageCaption", { chat_id: chatId, message_id: msgId, caption: cap, parse_mode: "HTML", reply_markup: kb });
+            let ok = false;
+    try {
+      const res = await swapMedia(`/img/clubcard?cid=${encodeURIComponent(c.id)}&t=${Date.now()}`, cap, kb);
+      ok = !!res?.ok;
+    } catch {}
+    if (!ok) {
+      const capRes = await tg(env, "editMessageCaption", {
+        chat_id: chatId, message_id: msgId, caption: cap, parse_mode: "HTML", reply_markup: kb
+      }).catch(() => null);
+      if (!capRes?.ok) {
+        return tg(env, "sendMessage", {
+          chat_id: chatId, text: cap, parse_mode: "HTML", reply_markup: kb
+        });
       }
-      return retry;
+      return capRes;
     }
-    return res;
+    return;
   }
 
   // --- KEEP OR QUICK-SELL PULLED PACK ---
