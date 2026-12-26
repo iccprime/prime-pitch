@@ -222,18 +222,37 @@ async function handleMessage(env, origin, msg) {
     if (cupId) return handleDraftDeepLinkJoin(env, origin, userId, name, cupId);
   }
   
-  if (cmd === "/start" || cmd === "/pitch") {
+    if (cmd === "/start" || cmd === "/help") {
+    const startText =
+      `🏏 <b>PRIME PITCH</b>  ·  <i>ULTIMATE CRICKET ARENA</i>\n` +
+      `<i>Build a 99 OVR dream XI, rip Vault packs, conquer World Tours, and battle friends in live cricket trivia.</i>\n\n` +
+      `<blockquote>` +
+      `🏟️ <b>CLUB ULTIMATE TEAM</b>\n` +
+      `• <code>/clubhq</code> — Squad XI, Tactics &amp; World Tour\n` +
+      `• <code>/clubshop</code> — Vault Store &amp; Daily Flash\n` +
+      `• <code>/packs</code> — Open My Vault &amp; Stashed Packs\n` +
+      `• <code>/clubmarket</code> — Live Transfer Market\n` +
+      `• <code>/clubtrade</code> — Reply to a manager to swap` +
+      `</blockquote>\n\n` +
+      `<blockquote>` +
+      `⚡ <b>ARCADE ARENA</b>\n` +
+      `• <code>/journey</code> — Guess the IPL Career Path\n` +
+      `• <code>/hilo</code> — Higher or Lower (IPL + Intl)\n` +
+      `• <code>/pcard</code> — Your Stat Card (or reply to scout)\n` +
+      `• <code>/ptable</code> — Group &amp; Global Leaderboards` +
+      `</blockquote>\n\n` +
+      `<i>Tap any command above or add Prime Pitch to your cricket group to start playing.</i>`;
+
     return tg(env, "sendMessage", {
-      chat_id: chatId, parse_mode: "HTML",
-      text:
-        `🏏 <b>PRIME PITCH ARENA</b>\n━━━━━━━━━━━━━━━━\n` +
-        `• /journey — Guess the cricketer by IPL Journey\n` +
-        `• /hilo — Higher or Lower (IPL + Intl Stats)\n` +
-        `• /pcard — Your stat card (or reply to scout)\n` +
-        `• /ptable — Group & Worldwide Leaderboard\n` +
-        `• /endjourney &amp; /endhilo — End active round\n\n` +
-        `⚡ <b>Journey Speed:</b> &lt;10s: <b>+50</b> | &lt;20s: <b>+30</b> | &lt;30s: <b>+20</b> | 30s+: <b>+10</b>\n` +
-        `📊 <b>Higher or Lower:</b> Common / Rare / Epic matchups (-5 pts wrong)`
+      chat_id: chatId,
+      reply_to_message_id: msg.message_id,
+      parse_mode: "HTML",
+      text: startText,
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: "➕ Add Prime Pitch to Group", url: "https://t.me/PrimePitch_Bot?startgroup=true" }]
+        ]
+      }
     });
   }
 
