@@ -228,7 +228,7 @@ async function handleMessage(env, origin, msg) {
       `<i>Build a 99 OVR dream XI, rip Vault packs, conquer World Tours, and battle friends in live cricket trivia.</i>\n\n` +
       `<blockquote>` +
       `🏟️ <b>CLUB ULTIMATE TEAM</b>\n` +
-      `• <code>/clubhq</code> — Squad XI, Tactics &amp; World Tour\n` +
+      `• <code>/club</code> — Squad XI, Tactics &amp; World Tour\n` +
       `• <code>/clubshop</code> — Vault Store &amp; Daily Flash\n` +
       `• <code>/packs</code> — Open My Vault &amp; Stashed Packs\n` +
       `• <code>/clubmarket</code> — Live Transfer Market\n` +
