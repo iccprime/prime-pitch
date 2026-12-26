@@ -14,7 +14,7 @@ import { CLUB_EVO_SQLS, showClubEvo, handleClubEvoCallback, renderClubEvoSvg } f
 import { CLUB_FORGE_SQLS, showClubForge, handleClubForgeCallback, renderClubForgeSvg } from "./club_forge.js";
 import { CLUB_TOUR_PROGRESS_SQLS, showClubHQ, handleClubHqCallback, renderClubHqSvg } from "./club_hq.js";
 import { CLUB_POOL, unpackCard } from "./club_pool.js";
-import { showTourStats, showTourGlobal, handleTourGlobalCallback, renderMilestoneSvg, renderTourGlobalSvg } from "./club_tour_global.js";
+import { showTourStats, showTourGlobal, handleTourGlobalCallback, renderMilestoneSvg as renderTourMilestoneSvg, renderTourGlobalSvg } from "./club_tour_global.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 const MAINTENANCE = false;
@@ -589,7 +589,7 @@ export default {
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
     }
                 if (url.pathname === "/img/tourmile") {
-      const svg = await renderMilestoneSvg(env, url.searchParams);
+      const svg = await renderTourMilestoneSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
     }
     if (url.pathname === "/img/tourglobal") {
