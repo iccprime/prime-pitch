@@ -311,7 +311,7 @@ async function handleMessage(env, origin, msg) {
     if (cmd === "/clubtarget") return showClubTarget(env, origin, chatId, userId, name, text.replace(/^\/clubtarget(?:@\S+)?\s*/i, ""), msg.message_id);
     if (cmd === "/clubevo") return showClubEvo(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/clubforge") return showClubForge(env, origin, chatId, userId, name, msg.message_id);
-    if (cmd === "/pduel") return showDuelChallenge(env, origin, chatId, userId, name, args, msg.reply_to_message, msg.message_id);
+      if (cmd === "/pduel") return showDuelChallenge(env, origin, chatId, userId, name, (msg.text || "").replace(/^\/\S+\s*/, ""), msg.reply_to_message, msg.message_id);
   if (cmd === "/pduelrank") return showDuelRank(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/club") return showClubHQ(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/tourglobal") return showTourGlobal(env, origin, chatId, userId, name, msg.message_id);
