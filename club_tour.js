@@ -431,8 +431,7 @@ function simulateOver(m, agg, field, plan, bowlerIdx, isManual = true) {
   for (let ball = 0; ball < 6; ball++) {
     if (inn.wkts >= 10 || inn.allOut || checkTargetHit(inn)) break;
     if (m.fmt !== "test" && inn.balls >= inn.maxOvers * 6) break;
-    if (m.fmt === "test" && m.totalTestBalls >= 450 * 6) break;
-
+    
     const sIdx = inn.striker;
     const sPlayer = batSquad[sIdx];
     const sCard = inn.batCard[sIdx];
