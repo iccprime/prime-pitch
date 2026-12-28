@@ -1,4 +1,10 @@
 // club_auction.js — Part 1: Schema, Titanium Zero Pool & Auto-Pin Announcer
+const ASSET_BASE = "https://raw.githubusercontent.com/iccprime/prime-pitch/main/assets/shop";
+const AUCTION_IMG = {
+  card:  `${ASSET_BASE}/card_titanium.jpg`,
+  stage: `${ASSET_BASE}/auction_stage.jpg`,
+  sold:  `${ASSET_BASE}/auction_sold.jpg`, // change to auction_stage.jpg if you didn't upload auction_sold.jpg
+};
 
 export const AUCTION_RULES = {
   maxWinsPerUser: 2,
@@ -156,9 +162,9 @@ export async function broadcastAuctionAnnounce(env, tgFn, weekNum = 1, timeLabel
     `• <b>1-of-1 Forever:</b> Never returns, never in packs or <code>/clubtarget</code>\n\n` +
     `<i>Stack your coins and be ready in this chat at 9:00 PM IST!</i>`;
 
-  return broadcastToAllGCs(env, tgFn, {
-    method: "sendMessage",
-    params: { parse_mode: "HTML", text },
+    return broadcastToAllGCs(env, tgFn, {
+    method: "sendPhoto",
+    params: { photo: AUCTION_IMG.stage, parse_mode: "HTML", caption: text },
   }, { tryPin: true });
 }
 // club_auction.js — Part 2: Live 60s Bidding Engine, Atomic Escrow & Sold Board
@@ -180,17 +186,30 @@ function getNextSundayLabel() {
 
 function buildLotMessage(lot, card) {
   const isOpened = lot.current_bid > 0;
-  const statusLine = isOpened
-    ? `🔥 <b>CURRENT BID:</b> <code>${lot.current_bid.toLocaleString()} 🪙</code>\n🏆 <b>LEADING:</b> <b>${lot.leader_club}</b>`
-    : `💰 <b>BASE PRICE:</b> <code>${lot.base_price.toLocaleString()} 🪙</code>\n<i>Waiting for opening bid...</i>`;
 
-  const text =
-    `💠 <b>LOT #${lot.lot_num} OF 5 · TITANIUM ZERO (1/1)</b>\n\n` +
-    `<b>${card.name}</b> — <code>${card.ovr} OVR</code> (${card.role} · ${card.nat})\n` +
-    `📊 BAT <code>${card.bat}</code> · BWL <code>${card.bwl}</code> · CLUTCH <code>${card.clutch}</code>\n` +
+  const statusBlock = isOpened
+    ? `🔥 <b>LIVE BID</b>\n` +
+      `💰 <code>${lot.current_bid.toLocaleString()} 🪙</code>\n\n` +
+      `🏆 <b>LEADING MANAGER</b>\n` +
+      `👑 <b>${lot.leader_club}</b>\n\n` +
+      `⏱ <b>SHOT CLOCK</b>\n` +
+      `⏳ <code>${fmtTimeLeft(lot.ends_at)} remaining</code>`
+    : `💰 <b>BASE PRICE</b>\n` +
+      `🪙 <code>${lot.base_price.toLocaleString()} Pitch Coins</code>\n` +
+      `<i>No bids yet — tap below to open!</i>\n\n` +
+      `⏱ <b>OPENING WINDOW</b>\n` +
+      `⏳ <code>${fmtTimeLeft(lot.ends_at)} remaining</code>`;
+
+  const caption =
+    `💠 <b>TITANIUM ZERO  ·  1 OF 1 AUCTION</b>\n` +
+    `━━━━━━━━━━━━━━━━━━━━━\n\n` +
+    `🏏 <b>LOT #${lot.lot_num} OF 5 — ${card.name.toUpperCase()}</b>\n` +
+    `⭐ <code>${card.ovr} OVR</code>  ·  <b>${card.role}</b>  ·  <b>${card.nat}</b>\n\n` +
+    `📊 BAT <code>${card.bat}</code>  |  BWL <code>${card.bwl}</code>  |  CLUTCH <code>${card.clutch}</code>\n` +
     `⚡ <i>${card.ps.join(" · ")}</i>\n\n` +
-    `${statusLine}\n` +
-    `⏱ <b>CLOSES IN:</b> <code>${fmtTimeLeft(lot.ends_at)}</code>`;
+    `━━━━━━━━━━━━━━━━━━━━━\n\n` +
+    `${statusBlock}\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━━`;
 
   const [s1, s2] = card.steps;
   const row1 = isOpened
@@ -204,7 +223,7 @@ function buildLotMessage(lot, card) {
       ];
 
   return {
-    text,
+    caption,
     reply_markup: {
       inline_keyboard: [
         row1,
@@ -266,9 +285,9 @@ export async function openNextLot(env, tgFn, runId) {
   const card = getTitaniumCard(nextLot.card_id);
   const msg = buildLotMessage({ ...nextLot, ends_at: endsAt }, card);
 
-  return broadcastToAllGCs(env, tgFn, {
-    method: "sendMessage",
-    params: { parse_mode: "HTML", text: msg.text, reply_markup: msg.reply_markup },
+    return broadcastToAllGCs(env, tgFn, {
+    method: "sendPhoto",
+    params: { photo: AUCTION_IMG.card, parse_mode: "HTML", caption: msg.caption, reply_markup: msg.reply_markup },
   });
 }
 
@@ -301,9 +320,9 @@ export async function handleAuctionCallback(env, tgFn, cb, deliverCardFn) {
   // Refresh button
   if (action === "auc_ref") {
     const msg = buildLotMessage(lot, card);
-    await tgFn(env, "editMessageText", {
+        await tgFn(env, "editMessageCaption", {
       chat_id: chatId, message_id: msgId, parse_mode: "HTML",
-      text: msg.text, reply_markup: msg.reply_markup,
+      caption: msg.caption, reply_markup: msg.reply_markup,
     }).catch(() => {});
     return tgFn(env, "answerCallbackQuery", { callback_query_id: cb.id, text: "🔄 Updated!" });
   }
@@ -350,12 +369,13 @@ export async function handleAuctionCallback(env, tgFn, cb, deliverCardFn) {
     }
 
     // 2) Atomic lot update (prevents race-condition double bids across GCs)
+    const leaderLabel = `${club.club_name || "Club"} — ${cb.from.first_name || "Manager"}`;
     const newEndsAt = Date.now() + AUCTION_RULES.shotClockMs; // 60s shot clock
     const upd = await env.DB.prepare(
       `UPDATE club_auction_lots
        SET current_bid = ?, leader_id = ?, leader_club = ?, ends_at = ?
        WHERE lot_id = ? AND status = 'LIVE' AND current_bid = ?`
-    ).bind(newBid, userId, club.club_name || cb.from.first_name, newEndsAt, lot.lot_id, lot.current_bid).run();
+        ).bind(newBid, userId, leaderLabel, newEndsAt, lot.lot_id, lot.current_bid).run();
 
     if (!upd.meta?.changes) {
       // Someone else outbid at the exact same millisecond — instant refund
@@ -369,11 +389,11 @@ export async function handleAuctionCallback(env, tgFn, cb, deliverCardFn) {
         .bind(lot.current_bid, lot.leader_id).run();
     }
 
-    const updatedLot = { ...lot, current_bid: newBid, leader_id: userId, leader_club: club.club_name || cb.from.first_name, ends_at: newEndsAt };
+        const updatedLot = { ...lot, current_bid: newBid, leader_id: userId, leader_club: leaderLabel, ends_at: newEndsAt };
     const msg = buildLotMessage(updatedLot, card);
-    await tgFn(env, "editMessageText", {
+    await tgFn(env, "editMessageCaption", {
       chat_id: chatId, message_id: msgId, parse_mode: "HTML",
-      text: msg.text, reply_markup: msg.reply_markup,
+      caption: msg.caption, reply_markup: msg.reply_markup,
     }).catch(() => {});
 
     return tgFn(env, "answerCallbackQuery", {
@@ -408,11 +428,21 @@ export async function settleLot(env, tgFn, lotId, deliverCardFn) {
     // Deliver the 1/1 Titanium Zero card to winner's bench (never overwrites normal card)
     if (deliverCardFn) await deliverCardFn(env.DB, lot.leader_id, card);
 
-    await broadcastToAllGCs(env, tgFn, {
-      method: "sendMessage",
+        await broadcastToAllGCs(env, tgFn, {
+      method: "sendPhoto",
       params: {
+        photo: AUCTION_IMG.sold,
         parse_mode: "HTML",
-        text: `🔨 <b>SOLD! · LOT #${lot.lot_num}</b>\n\n💠 <b>${card.name} (${card.ovr} ${card.role})</b>\n🏆 Won by <b>${lot.leader_club}</b> for <code>${lot.current_bid.toLocaleString()} 🪙</code>`,
+        caption:
+          `🔨 <b>SOLD!  ·  LOT #${lot.lot_num} OF 5</b>\n` +
+          `━━━━━━━━━━━━━━━━━━━━━\n\n` +
+          `💠 <b>${card.name.toUpperCase()}</b> (<code>${card.ovr} ${card.role} · ${card.nat}</code>)\n` +
+          `<i>Edition: TITANIUM ZERO 1/1</i>\n\n` +
+          `🏆 <b>WON BY</b>\n` +
+          `👑 <b>${lot.leader_club}</b>\n\n` +
+          `💰 <b>FINAL HAMMER PRICE</b>\n` +
+          `🪙 <code>${lot.current_bid.toLocaleString()} Pitch Coins</code>\n\n` +
+          `━━━━━━━━━━━━━━━━━━━━━`,
       },
     });
   } else {
@@ -438,8 +468,27 @@ export async function tickAuction(env, tgFn, deliverCardFn) {
   if (expired) {
     await settleLot(env, tgFn, expired.lot_id, deliverCardFn);
   }
-}
+// Auto-schedule in IST (UTC + 5:30)
+const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
+const day = ist.getUTCDay();     // 6 = Saturday, 0 = Sunday
+const hour = ist.getUTCHours();  // 21 = 9:00 PM IST
+const min = ist.getUTCMinutes(); // 0 = :00
 
+if (hour === 21 && min === 0) {
+  const lastRun = await env.DB.prepare(
+    `SELECT COALESCE(MAX(week_num), 0) AS w FROM club_auction_runs`
+  ).first();
+  const nextWeek = (lastRun?.w || 0) + 1;
+
+  if (day === 6) {
+    // Saturday 9:00 PM IST → 24-Hour Alert
+    await broadcastAuctionAnnounce(env, tgFn, nextWeek, "TOMORROW · 9:00 PM IST");
+  } else if (day === 0) {
+    // Sunday 9:00 PM IST → Auto-Start Auction
+    await startAuctionRun(env, tgFn, nextWeek);
+  }
+}
+}
 // 6. Final Sold Board Summary + Next Sunday Date
 async function broadcastSoldBoard(env, tgFn, runId) {
   const { results: lots } = await env.DB.prepare(
@@ -461,28 +510,9 @@ async function broadcastSoldBoard(env, tgFn, runId) {
     `📅 <b>NEXT AUCTION:</b> <code>${getNextSundayLabel()}</code>\n` +
     `<i>24-hour alert drops Saturday at 9:00 PM IST!</i>`;
 
-  return broadcastToAllGCs(env, tgFn, {
-    method: "sendMessage",
-    params: { parse_mode: "HTML", text },
+    return broadcastToAllGCs(env, tgFn, {
+    method: "sendPhoto",
+    params: { photo: AUCTION_IMG.stage, parse_mode: "HTML", caption: text },
   }, { tryPin: true });
 }
-// Auto-schedule in IST (UTC + 5:30)
-const ist = new Date(Date.now() + 5.5 * 3600 * 1000);
-const day = ist.getUTCDay();     // 6 = Saturday, 0 = Sunday
-const hour = ist.getUTCHours();  // 21 = 9:00 PM IST
-const min = ist.getUTCMinutes(); // 0 = :00
 
-if (hour === 21 && min === 0) {
-  const lastRun = await env.DB.prepare(
-    `SELECT COALESCE(MAX(week_num), 0) AS w FROM club_auction_runs`
-  ).first();
-  const nextWeek = (lastRun?.w || 0) + 1;
-
-  if (day === 6) {
-    // Saturday 9:00 PM IST → 24-Hour Alert
-    await broadcastAuctionAnnounce(env, tgFn, nextWeek, "TOMORROW · 9:00 PM IST");
-  } else if (day === 0) {
-    // Sunday 9:00 PM IST → Auto-Start Auction
-    await startAuctionRun(env, tgFn, nextWeek);
-  }
-}
