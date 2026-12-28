@@ -547,21 +547,23 @@ export function renderCard2Svg(card, photoUri = null, opts = {}) {
 
     const dispName = shortLastName(c.name).toUpperCase();
 
-        const isTit = t.key === "titanium";
-    const titBadge = isTit
-      ? `<rect x="${cardW / 2 - 42}" y="${isCap ? 40 : 12}" width="84" height="20" rx="8" fill="#061626" stroke="#38BDF8" stroke-width="1.4"/>` +
-        `<text x="${cardW / 2}" y="${isCap ? 54 : 26}" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="900" letter-spacing="1" fill="#7DD3FC">1/1 TITANIUM</text>`
-      : "";
+            const isTit = t.key === "titanium";
+    const titBg = isTit ? (opts.titBg || null) : null;
+    if (titBg) {
+      defsExtra += `<clipPath id="tc${i}"><rect x="26" y="34" width="${cardW - 52}" height="200" rx="18"/></clipPath>`;
+    }
+    const titImgEl = (titBg && uri)
+      ? `<g clip-path="url(#tc${i})"><image href="${uri}" x="26" y="34" width="${cardW - 52}" height="200" preserveAspectRatio="xMidYMin slice"/></g>`
+      : imgEl;
 
-    cardsSvg += `
+    cardSvg += `
       <g transform="translate(${pos.x},${pos.y})">
-        ${isTit ? `<path d="${sp}" fill="none" stroke="#0EA5E9" stroke-opacity="0.45" stroke-width="7"/>` : ""}
-        <path d="${sp}" fill="url(#${gid})" stroke="${isCap ? "#FDE047" : (isTit ? "#7DD3FC" : t.border1)}" stroke-width="${isTit ? 3.2 : (isCap ? 3.2 : 2.2)}"/>
+        <path d="${sp}" fill="url(#${gid})" stroke="${isCap ? "#FDE047" : (isTit ? "#7DD3FC" : t.border1)}" stroke-width="${isCap ? 3.2 : 2.2}"/>
         <g clip-path="url(#${cid})">
-          ${imgEl}
-          ${t.holo ? `<polygon points="0,70 115,0 150,0 0,105" fill="url(#xiHolo)" opacity="${isTit ? 0.38 : 0.22}"/>` : ""}
-          ${isTit ? `<polygon points="100,328 244,180 244,230 145,328" fill="#38BDF8" opacity="0.22"/>` : ""}
-          <rect x="0" y="136" width="${cardW}" height="${cardH - 134}" fill="url(#xiFade)"/>
+          ${titBg ? `<image href="${titBg}" x="0" y="0" width="${cardW}" height="${cardH}" preserveAspectRatio="xMidYMid slice"/>` : ""}
+          ${titImgEl}
+          ${!titBg && t.holo ? `<polygon points="0,70 115,0 150,0 0,105" fill="url(#xiHolo)" opacity="0.22"/>` : ""}
+          <rect x="0" y="148" width="${cardW}" height="${cardH - 146}" fill="url(#xiFade)"/>
         </g>
 
         <!-- High-Contrast OVR Pill -->
@@ -577,7 +579,6 @@ export function renderCard2Svg(card, photoUri = null, opts = {}) {
         <text x="${cardW - 29}" y="27" text-anchor="middle" font-family="${FONT}" font-size="11.5" font-weight="900" fill="#E2E8F0">#${row.xi_slot || (i + 1)}</text>
         ${psDots}
         ${capBadge}
-        ${titBadge}
                 
 
         <!-- Nameplate -->
