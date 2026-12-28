@@ -556,15 +556,19 @@ export function renderCard2Svg(card, photoUri = null, opts = {}) {
       ? `<g clip-path="url(#tc${i})"><image href="${uri}" x="26" y="34" width="${cardW - 52}" height="200" preserveAspectRatio="xMidYMin slice"/></g>`
       : imgEl;
 
-        cardsSvg += `
+            cardsSvg += `
       <g transform="translate(${pos.x},${pos.y})">
-        <path d="${sp}" fill="url(#${gid})" stroke="${isCap ? "#FDE047" : (isTit ? "#7DD3FC" : t.border1)}" stroke-width="${isCap ? 3.2 : 2.2}"/>
-        <g clip-path="url(#${cid})">
-          ${titBg ? `<image href="${titBg}" x="0" y="0" width="${cardW}" height="${cardH}" preserveAspectRatio="xMidYMid slice"/>` : ""}
-          ${titImgEl}
-          ${!titBg && t.holo ? `<polygon points="0,70 115,0 150,0 0,105" fill="url(#xiHolo)" opacity="0.22"/>` : ""}
-          <rect x="0" y="148" width="${cardW}" height="${cardH - 146}" fill="url(#xiFade)"/>
-        </g>
+        ${titBg
+          ? `<image href="${titBg}" x="-6" y="-6" width="${cardW + 12}" height="${cardH + 12}" preserveAspectRatio="none"/>` +
+            `${titImgEl}` +
+            `<rect x="24" y="148" width="${cardW - 48}" height="150" fill="url(#xiFade)"/>`
+          : `<path d="${sp}" fill="url(#${gid})" stroke="${isCap ? "#FDE047" : t.border1}" stroke-width="${isCap ? 3.2 : 2.2}"/>
+             <g clip-path="url(#${cid})">
+               ${imgEl}
+               ${t.holo ? `<polygon points="0,70 115,0 150,0 0,105" fill="url(#xiHolo)" opacity="0.22"/>` : ""}
+               <rect x="0" y="148" width="${cardW}" height="${cardH - 146}" fill="url(#xiFade)"/>
+             </g>`
+        }
 
         <!-- High-Contrast OVR Pill -->
         <rect x="12" y="12" width="56" height="84" rx="10" fill="${t.pillBg}" fill-opacity="0.90" stroke="${t.border1}" stroke-opacity="0.7" stroke-width="1.2"/>
