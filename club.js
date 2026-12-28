@@ -3,7 +3,6 @@ import { fetchPlayerPhoto } from "./hilo.js";
 import { CLUB_POOL, RARITY_META, getCardById, pickRandomCard, unpackCard } from "./club_pool.js";
 import { trackScoutOrArenaQuest } from "./club_quests.js";
 import { renderCard2Svg, renderXiPitch2Svg, formatPlayStylesHtml } from "./club_styles.js";
-import { fetchGitHubAsset } from "./club_hq.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SCOUT_MS = 60 * 60 * 1000;
@@ -679,7 +678,18 @@ export async function renderClubXiSvg(env, userId) {
     if (photos[i]) photosMap[x.card.id] = photos[i];
   });
     const hasTit = xi.some((x) => x.card?.rarity === "T" || x.card?.auctionOnly);
-  const titBg = hasTit ? await fetchGitHubAsset("assets/shop/card_titanium.jpg").catch(() => null) : null;
+  let titBg = null;
+  if (hasTit) {
+    try {
+      const r = await fetch("https://raw.githubusercontent.com/iccprime/prime-pitch/main/assets/shop/card_titanium.jpg");
+      if (r.ok) {
+        const b = new Uint8Array(await r.arrayBuffer());
+        let s = "";
+        for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+        titBg = `data:image/jpeg;base64,${btoa(s)}`;
+      }
+    } catch {}
+  }
   return renderXiPitch2Svg(u?.club_name || "MY CLUB", xi, photosMap, { captainUid: u?.captain_uid || 0, titBg });
 }
 
