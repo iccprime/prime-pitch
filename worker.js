@@ -16,6 +16,7 @@ import { CLUB_TOUR_PROGRESS_SQLS, showClubHQ, handleClubHqCallback, renderClubHq
 import { CLUB_POOL, unpackCard } from "./club_pool.js";
 import { showTourStats, showTourGlobal, handleTourGlobalCallback, renderMilestoneSvg as renderTourMilestoneSvg, renderTourGlobalSvg } from "./club_tour_global.js";
 import { CLUB_DUEL_SQLS, showDuelChallenge, showDuelRank, handleClubDuelCallback, renderClubDuelSvg } from "./club_duel.js";
+import { showClubLoan, handleClubLoanCallback, renderClubLoanSvg, tickLoans } from "./club_loan.js";
 import {
   trackBotGroup,
   broadcastAuctionAnnounce,
@@ -324,6 +325,7 @@ async function handleMessage(env, origin, msg) {
     if (cmd === "/club") return showClubHQ(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/tourglobal") return showTourGlobal(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/tourstats") return showTourStats(env, origin, chatId, userId, name, msg.message_id);
+  if (cmd === "/clubloan") return showClubLoan(env, origin, chatId, userId, name, msg.message_id);
         if (cmd === "/setpic" && String(userId) === String(ADMIN_ID)) {
     try {
       const pName = text.replace(/^\/setpic(@\S+)?\s*/i, "").trim();
@@ -501,6 +503,7 @@ async function handleCallback(env, origin, cb) {
     if (data.startsWith("tgb:")) return handleTourGlobalCallback(env, origin, cb);
     if (data.startsWith("dl:")) return handleClubDuelCallback(env, origin, cb);
     if (data.startsWith("auc_")) return handleAuctionCallback(env, tg, cb, deliverTitaniumCard);
+  if (data.startsWith("ln:")) return handleClubLoanCallback(env, origin, cb);
     if (data.startsWith("hq:cmd:")) {
     const [, , slash, ownerId] = data.split(":");
     if (String(cb.from.id) !== ownerId) {
@@ -667,7 +670,10 @@ export default {
       const svg = await renderClubDuelSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
           }
-
+    if (url.pathname === "/img/clubloan") {
+      const svg = await renderClubLoanSvg(env, url.searchParams.get("user") || "");
+      return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+    }
          if (url.pathname === "/img/profile") {
         const svg = await renderProfileCardSvg(env, url.searchParams.get("chat") || "", url.searchParams.get("user") || "");
         return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
@@ -693,6 +699,9 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(tickAuction(env, tg, deliverTitaniumCard));
+        ctx.waitUntil(Promise.all([
+      tickAuction(env, tg, deliverTitaniumCard),
+      tickLoans(env.DB),
+    ]));
   },
 };
