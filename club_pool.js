@@ -9,13 +9,15 @@ import { POOL_WI_ASSOC } from "./pool_wi_assoc.js";
 import { POOL_WOMEN } from "./pool_women.js";
 import { POOL_PRIMES } from "./pool_primes.js";
 import { POOL_RISING } from "./pool_rising.js";
+import { getTitaniumCard } from "./club_auction.js";
 
 export const RARITY_META = {
   C: { name: "COMMON", color: "#94A3B8", sell: 25, weight: 58 },
   R: { name: "RARE", color: "#38BDF8", sell: 65, weight: 27 },
   E: { name: "EPIC", color: "#34D399", sell: 160, weight: 10 },
   I: { name: "ICON", color: "#F5B841", sell: 400, weight: 4 },
-  M: { name: "MYTHIC", color: "#FF4D6D", sell: 900, weight: 1 }
+  M: { name: "MYTHIC", color: "#FF4D6D", sell: 900, weight: 1 },
+    T: { name: "TITANIUM ZERO", color: "#38BDF8", sell: 1500, weight: 0 },
 };
 
 export const CLUB_POOL = [
@@ -164,6 +166,25 @@ export function unpackCard(row, upgrade = 0) {
 }
 
 export function getCardById(id, upgrade = 0) {
+    const tz = getTitaniumCard(id);
+  if (tz) {
+    return {
+      id: tz.id,
+      name: tz.name,
+      nat: tz.nat,
+      role: tz.role,
+      style: tz.role === "BWL" ? "PACE" : "RHB",
+      bat: Math.min(99, tz.bat + (upgrade || 0)),
+      bwl: Math.min(99, tz.bwl + (upgrade || 0)),
+      clutch: Math.min(99, tz.clutch + (upgrade || 0)),
+      ovr: Math.min(99, tz.ovr + (upgrade || 0)),
+      rarity: "T",
+      edition: "TITANIUM ZERO 1/1",
+      upgrade: upgrade || 0,
+      playstyles: tz.ps,
+      auctionOnly: true,
+    };
+  }
   const row = CLUB_POOL.find((r) => r[0] === id);
   return unpackCard(row, upgrade);
 }
