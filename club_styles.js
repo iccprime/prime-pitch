@@ -556,7 +556,7 @@ export function renderCard2Svg(card, photoUri = null, opts = {}) {
       ? `<g clip-path="url(#tc${i})"><image href="${uri}" x="26" y="34" width="${cardW - 52}" height="200" preserveAspectRatio="xMidYMin slice"/></g>`
       : imgEl;
 
-    cardSvg += `
+        cardsSvg += `
       <g transform="translate(${pos.x},${pos.y})">
         <path d="${sp}" fill="url(#${gid})" stroke="${isCap ? "#FDE047" : (isTit ? "#7DD3FC" : t.border1)}" stroke-width="${isCap ? 3.2 : 2.2}"/>
         <g clip-path="url(#${cid})">
