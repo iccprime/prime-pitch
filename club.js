@@ -3,6 +3,7 @@ import { fetchPlayerPhoto } from "./hilo.js";
 import { CLUB_POOL, RARITY_META, getCardById, pickRandomCard, unpackCard } from "./club_pool.js";
 import { trackScoutOrArenaQuest } from "./club_quests.js";
 import { renderCard2Svg, renderXiPitch2Svg, formatPlayStylesHtml } from "./club_styles.js";
+import { fetchGitHubAsset } from "./club_hq.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SCOUT_MS = 60 * 60 * 1000;
@@ -677,7 +678,9 @@ export async function renderClubXiSvg(env, userId) {
   xi.forEach((x, i) => {
     if (photos[i]) photosMap[x.card.id] = photos[i];
   });
-  return renderXiPitch2Svg(u?.club_name || "MY CLUB", xi, photosMap, { captainUid: u?.captain_uid || 0 });
+    const hasTit = xi.some((x) => x.card?.rarity === "T" || x.card?.auctionOnly);
+  const titBg = hasTit ? await fetchGitHubAsset("assets/shop/card_titanium.jpg").catch(() => null) : null;
+  return renderXiPitch2Svg(u?.club_name || "MY CLUB", xi, photosMap, { captainUid: u?.captain_uid || 0, titBg });
 }
 
 async function fetchTgPfpDataUri(env, userId) {
