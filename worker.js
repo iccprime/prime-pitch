@@ -16,6 +16,13 @@ import { CLUB_TOUR_PROGRESS_SQLS, showClubHQ, handleClubHqCallback, renderClubHq
 import { CLUB_POOL, unpackCard } from "./club_pool.js";
 import { showTourStats, showTourGlobal, handleTourGlobalCallback, renderMilestoneSvg as renderTourMilestoneSvg, renderTourGlobalSvg } from "./club_tour_global.js";
 import { CLUB_DUEL_SQLS, showDuelChallenge, showDuelRank, handleClubDuelCallback, renderClubDuelSvg } from "./club_duel.js";
+import {
+  trackBotGroup,
+  broadcastAuctionAnnounce,
+  startAuctionRun,
+  handleAuctionCallback,
+  tickAuction,
+} from "./club_auction.js";
 const HINT_WAIT_MS = 15000;
 const REVEAL_WAIT_MS = 45000;
 const MAINTENANCE = false;
@@ -205,6 +212,7 @@ async function handleSetup(env, origin) {
 
 async function handleMessage(env, origin, msg) {
   if (!msg.text || !msg.from || msg.from.is_bot) return;
+    await trackBotGroup(env.DB, msg.chat);
   const chatId = String(msg.chat.id);
   const userId = String(msg.from.id);
   const name = msg.from.first_name || "Player";
@@ -388,6 +396,20 @@ async function handleMessage(env, origin, msg) {
       text: `✅ Granted <b>${esc(card.name)}</b> (${card.ovr} OVR · ${card.role}) to user <code>${esc(targetUid)}</code>!`
     });
     }
+    if (cmd === "/auc_announce" && String(userId) === String(ADMIN_ID)) {
+    const res = await broadcastAuctionAnnounce(env, tg, 1, "TONIGHT · 9:00 PM IST");
+    return tg(env, "sendMessage", {
+      chat_id: chatId,
+      text: `📢 Sent to ${res.sent}/${res.total} GCs (📌 Pinned: ${res.pinned})`,
+    });
+  }
+  if (cmd === "/auc_start" && String(userId) === String(ADMIN_ID)) {
+    const res = await startAuctionRun(env, tg, 1);
+    return tg(env, "sendMessage", {
+      chat_id: chatId,
+      text: res.error ? `❌ ${res.error}` : `🔨 Auction Run #${res.runId} is LIVE!`,
+    });
+  }
     if (cmd === "/pdraft") return startPrimeDraft(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/pdraftlive") return showPrimeDraftStatus(env, origin, chatId);
     if (cmd === "/clubquests") return showClubQuests(env, origin, chatId, userId, name, msg.message_id);
@@ -478,6 +500,7 @@ async function handleCallback(env, origin, cb) {
     if (data.startsWith("fg:")) return handleClubForgeCallback(env, origin, cb);
     if (data.startsWith("tgb:")) return handleTourGlobalCallback(env, origin, cb);
     if (data.startsWith("dl:")) return handleClubDuelCallback(env, origin, cb);
+    if (data.startsWith("auc_")) return handleAuctionCallback(env, tg, cb, deliverTitaniumCard);
     if (data.startsWith("hq:cmd:")) {
     const [, , slash, ownerId] = data.split(":");
     if (String(cb.from.id) !== ownerId) {
@@ -541,6 +564,11 @@ async function handleCallback(env, origin, cb) {
       reply_markup: rankingsKeyboard(scope, mode)
     });
   }
+}
+async function deliverTitaniumCard(db, userId, card) {
+  await db.prepare(
+    "INSERT INTO club_cards (user_id, card_id, xi_slot, upgrade, untradeable) VALUES (?, ?, 0, 0, 1)"
+  ).bind(String(userId), card.id).run();
 }
 
 export default {
@@ -663,5 +691,8 @@ export default {
     } catch (err) {
       return new Response("OK");
     }
-  }
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(tickAuction(env, tg, deliverTitaniumCard));
+  },
 };
