@@ -547,20 +547,25 @@ export function renderCard2Svg(card, photoUri = null, opts = {}) {
 
     const dispName = shortLastName(c.name).toUpperCase();
 
-                const isTit = t.key === "titanium";
+                    const isTit = t.key === "titanium";
     const titBg = isTit ? (opts.titBg || null) : null;
     if (titBg) {
-      defsExtra += `<clipPath id="tc${i}"><rect x="18" y="22" width="${cardW - 36}" height="220" rx="16"/></clipPath>`;
+      defsExtra +=
+        `<clipPath id="ts${i}"><path d="M 122 0 L 168 12 L 224 12 L 244 34 L 244 278 L 210 312 L 122 328 L 34 312 L 0 278 L 0 34 L 20 12 L 76 12 Z"/></clipPath>` +
+        `<clipPath id="tc${i}"><rect x="28" y="36" width="${cardW - 56}" height="192" rx="14"/></clipPath>`;
     }
     const titImgEl = (titBg && uri)
-      ? `<g clip-path="url(#tc${i})"><image href="${uri}" x="18" y="22" width="${cardW - 36}" height="220" preserveAspectRatio="xMidYMin slice"/></g>`
+      ? `<g clip-path="url(#tc${i})">` +
+          `<image href="${uri}" x="28" y="36" width="${cardW - 56}" height="192" preserveAspectRatio="xMidYMin slice"/>` +
+          `<rect x="28" y="138" width="${cardW - 56}" height="92" fill="url(#xiFade)"/>` +
+        `</g>`
       : imgEl;
 
     cardsSvg += `
       <g transform="translate(${pos.x},${pos.y})">
         ${titBg
-          ? `<g clip-path="url(#${cid})">
-               <image href="${titBg}" x="-22" y="-14" width="${cardW + 44}" height="${cardH + 28}" preserveAspectRatio="none"/>
+          ? `<g clip-path="url(#ts${i})">
+               <image href="${titBg}" x="-16" y="-8" width="${cardW + 32}" height="${cardH + 16}" preserveAspectRatio="none"/>
                ${titImgEl}
              </g>`
           : `<path d="${sp}" fill="url(#${gid})" stroke="${isCap ? "#FDE047" : t.border1}" stroke-width="${isCap ? 3.2 : 2.2}"/>
