@@ -3,7 +3,16 @@ import { esc } from "./data.js";
 // =========================================================================
 // 1. TIER VISUAL THEMES (Slate -> Holographic GOAT + Future EVO Lab)
 // =========================================================================
-export function getCardTheme(ovr, isEvo = false) {
+export function getCardTheme(ovr, isEvo = false, isTitanium = false) {
+  if (isTitanium) {
+    return {
+      key: "titanium", label: "TITANIUM 0",
+      bg1: "#08121E", bg2: "#162A42", bg3: "#050A12",
+      border1: "#7DD3FC", border2: "#0284C7",
+      accent: "#38BDF8", text: "#F0F9FF", glow: "#0EA5E9",
+      pillBg: "#06101F", holo: true, crown: true
+    };
+  }
   if (isEvo) {
     return {
       key: "evo", label: "EVO LAB",
@@ -286,7 +295,7 @@ function shortLastName(name) {
 export function renderCard2Svg(card, photoUri = null, opts = {}) {
   const isEvo = Boolean(opts.isEvo);
   const upg = Number(opts.upgrade || card.upgrade || 0);
-  const t = getCardTheme(card.ovr, isEvo);
+    const t = getCardTheme(card.ovr, isEvo, card.rarity === "T" || card.auctionOnly);
   const styles = getCardPlayStyles(card);
   const FONT = "system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
@@ -495,7 +504,7 @@ export function renderCard2Svg(card, photoUri = null, opts = {}) {
     const isEvo = Boolean(row.is_evo);
     const isCap = Number(row.uid) === Number(stats.captainUid);
     const upg = Number(row.upgrade || 0);
-    const t = getCardTheme(c.ovr, isEvo);
+        const t = getCardTheme(c.ovr, isEvo, c.rarity === "T" || c.auctionOnly);
     const pss = getCardPlayStyles(c);
     totalPlayStyles += pss.length;
 
