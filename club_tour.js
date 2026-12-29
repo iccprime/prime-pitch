@@ -833,7 +833,8 @@ async function settleCompletedMatch(env, userId, m) {
     coins = fmtCfg.drawCoins;
     bonuses.push(`Test Draw (+${fmtCfg.drawCoins} 🪙)`);
   } else if (winner === "user") {
-    const baseCoins = isFirstClear ? team.coins : fmtCfg.repeatCoins;
+          const clearCoins = prestigeLvl > 0 ? Math.round(team.coins * 0.5) : team.coins;
+      const baseCoins = isFirstClear ? clearCoins : fmtCfg.repeatCoins;
     coins += baseCoins;
     bonuses.push(`${isFirstClear ? (prestigeLvl > 0 ? `S${prestigeLvl + 1} Clear` : "First-Clear") : "Repeat"} (+${baseCoins} 🪙)`);
 
@@ -880,7 +881,8 @@ async function settleCompletedMatch(env, userId, m) {
       const defMax = m.fmt === "t20" ? 94 : m.fmt === "odi" ? 95 : 97;
       const minO = prestigeLvl > 0 ? defMin : rw.minOvr;
       const maxO = prestigeLvl > 0 ? defMax : rw.maxOvr;
-      coins += rw.coins;
+            const finalCoins = prestigeLvl > 0 ? Math.round(rw.coins * 0.5) : rw.coins;
+      coins += finalCoins;
       pendingPick = {
         title: prestigeLvl > 0
           ? `${fmtCfg.short} TITLE DEFENSE S${prestigeLvl + 1} (${minO}–${maxO})`
@@ -1040,8 +1042,7 @@ function buildPreMatchView(user, squad, team, prog) {
     `🏟️ <b>Venue:</b> ${esc(team.venue)}\n` +
     `🌱 <b>Pitch:</b> ${esc(team.pitch.label)}  (Pace ${team.pitch.pace} · Spin ${team.pitch.spin} · Bat ${team.pitch.bat})\n` +
     `⚡ <b>Boss Perk:</b> <i>${esc(team.perk)}</i>\n` +
-    `🪙 <b>Win Payout:</b> <b>${isFirst ? team.coins : cfg.repeatCoins} Coins</b>${isFirst ? " + TRP" : " (Repeat)"}`;
-
+          `🪙 <b>Win Payout:</b> <b>${isFirst ? (pLvl > 0 ? Math.round(team.coins * 0.5) : team.coins) : cfg.repeatCoins} Coins</b>${isFirst ? (pLvl > 0 ? " (Defense 50%) + TRP" : " + TRP") : " (Repeat)"}`
   const kb = {
     inline_keyboard: [
       [{ text: "🪙 Walk Out for Coin Toss", callback_data: `tr:start:${uid}:${team.id}` }],
@@ -1914,7 +1915,7 @@ export async function renderClubTourSvg(env, sp) {
       <rect x="68" y="528" width="462" height="122" rx="16" fill="#0A0F1D" fill-opacity="0.92" stroke="${team.color}" stroke-opacity="0.65"/>
       <text x="90" y="560" font-family="${FONT}" font-size="13" font-weight="900" letter-spacing="1.8" fill="${team.color}">OPPOSITION BOSS PERK</text>
       <text x="90" y="592" font-family="${FONT}" font-size="16" font-weight="800" fill="#FFFFFF">${esc(team.perk.slice(0, 48))}</text>
-      <text x="90" y="626" font-family="${FONT}" font-size="14.5" font-weight="900" fill="#FDE047">WIN: ${team.coins} COINS + GLOBAL TRP + BONUSES</text>
+      <text x="90" y="626" font-family="${FONT}" font-size="14.5" font-weight="900" fill="#FDE047">WIN: ${pLvl > 0 ? Math.round(team.coins * 0.5) : team.coins} COINS + GLOBAL TRP + BONUSES</text>
     </svg>`;
   }
 
