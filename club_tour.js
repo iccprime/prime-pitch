@@ -46,6 +46,7 @@ async function ensureTourSchema(env) {
 const normName = (n) => String(n || "").trim().toLowerCase();
 const shortName = (n) => {
   const p = String(n || "Player").trim().split(/\s+/);
+  if (p.length >= 3 && p[1].length <= 3) return `${p[0]} ${p.slice(1).join(" ")}`;
   return p.length > 1 ? `${p[0][0]}. ${p[p.length - 1]}` : p[0];
 };
 const initialsOf = (n) =>
@@ -405,8 +406,8 @@ function simulateOver(m, agg, field, plan, bowlerIdx, isManual = true) {
 
   const events = [];
   const milestones = [];
-  let stopEarly = "";
-
+    let stopEarly = "";
+  let wktsThisOver = 0;
   const dayWear = m.fmt === "test" ? (m.day - 1) * 14 : (m.innIdx === 1 ? 10 : 0);
   const paceFactor = (m.pitch.pace + (inn.ballAge < 15 ? 11 : 0) + (m.weather === "Overcast" ? 7 : 0)) / 100;
   const spinFactor = (m.pitch.spin + dayWear) / 100;
@@ -430,7 +431,8 @@ function simulateOver(m, agg, field, plan, bowlerIdx, isManual = true) {
 
   for (let ball = 0; ball < 6; ball++) {
     if (inn.wkts >= 10 || inn.allOut || checkTargetHit(inn)) break;
-    if (m.fmt !== "test" && inn.balls >= inn.maxOvers * 6) break;
+        if (m.fmt !== "test" && inn.balls >= inn.maxOvers * 6) break;
+    if (m.fmt === "test" && (m.dayBalls >= 90 * 6 || m.totalTestBalls >= 450 * 6)) break;
     
     const sIdx = inn.striker;
     const sPlayer = batSquad[sIdx];
@@ -474,12 +476,13 @@ function simulateOver(m, agg, field, plan, bowlerIdx, isManual = true) {
       effBwl += (bPlayer.clt - 82) * 0.16;
     }
 
-    const delta = clamp((effBat - effBwl) / 30, -0.60, 0.60);
-    const fmtBaseWkt = m.fmt === "test" ? 0.0155 : (m.fmt === "odi" ? 0.022 : 0.040);
+        const delta = clamp((effBat - effBwl) / 22, -0.95, 0.85);
+    const tailMod = sPlayer.bat < 55 ? 2.1 : 1.0;
+    const fmtBaseWkt = m.fmt === "test" ? 0.015 : (m.fmt === "odi" ? 0.021 : 0.038);
     const wktProb = clamp(
-      fmtBaseWkt * AGG_CFG[1] * FLD_CFG[1] * conf.wktMod * planWktMod * (1 - delta * 0.38),
+      fmtBaseWkt * AGG_CFG[1] * FLD_CFG[1] * conf.wktMod * planWktMod * tailMod * (1 - delta * 0.62),
       0.004,
-      0.19
+      0.13
     );
 
     inn.balls += 1;
@@ -491,7 +494,8 @@ function simulateOver(m, agg, field, plan, bowlerIdx, isManual = true) {
       m.totalTestBalls += 1;
     }
 
-    if (Math.random() < wktProb) {
+        if (wktsThisOver < 2 && Math.random() < wktProb) {
+      wktsThisOver += 1;
       // WICKET & HAT-TRICK TRACKING
       inn.wkts += 1;
       bCard.w += 1;
@@ -604,10 +608,10 @@ function simulateOver(m, agg, field, plan, bowlerIdx, isManual = true) {
     inn.ballAge += 1;
     inn.lastBowler = bowlerIdx;
     [inn.striker, inn.nonStriker] = [inn.nonStriker, inn.striker];
-    const drain = m.fmt === "test" ? (bPlayer.style === "pace" ? 13 : 8) : (bPlayer.style === "pace" ? 11 : 7);
+        const drain = m.fmt === "test" ? (bPlayer.style === "pace" ? 9 : 6) : (bPlayer.style === "pace" ? 8 : 5);
     bCard.stamina = Math.max(15, bCard.stamina - drain);
     for (let i = 0; i < inn.bowlCard.length; i++) {
-      if (i !== bowlerIdx) inn.bowlCard[i].stamina = Math.min(100, inn.bowlCard[i].stamina + (m.fmt === "test" ? 6 : 5));
+      if (i !== bowlerIdx) inn.bowlCard[i].stamina = Math.min(100, inn.bowlCard[i].stamina + (m.fmt === "test" ? 3 : 2));
     }
   }
 
@@ -703,10 +707,10 @@ function advanceInningsOrFinish(m) {
 
   if (m.fmt !== "test") {
     if (m.innIdx === 0) {
-      const nb = inn.bowlSide, nbl = inn.batSide, cfg = TOUR_FORMATS[m.fmt];
-      m.innings.push(createInningsState(nb, nbl, nb === "user" ? m.userXi : m.aiXi, nbl === "user" ? m.userXi : m.aiXi, cfg.overs, inn.runs + 1));
+            const nb = inn.bowlSide, nbl = inn.batSide, nextOv = inn.maxOvers;
+      m.innings.push(createInningsState(nb, nbl, nb === "user" ? m.userXI : m.aiXI, nbl === "user" ? m.userXI : m.aiXI, nextOv, inn.runs + 1));
       m.innIdx = 1; m.selBowler = -1;
-      m.log.unshift(`🔄 INNINGS BREAK! Target: ${inn.runs + 1} in ${cfg.overs} ov.`);
+      m.log.unshift(`🔄 INNINGS BREAK! Target: ${inn.runs + 1} in ${nextOv} ov.`);
       return true;
     }
     const target = inn.target, dls = m.dlsApplied ? " (DLS)" : "";
@@ -1125,16 +1129,17 @@ function buildLiveView(uid, m) {
     statusStr = `📊 CRR <code>${crr}</code> · Ball Age <code>${inn.ballAge} ov</code>${m.dlsApplied ? " (DLS)" : ""}`;
   }
 
+    const lk = `${m.innIdx}:${inn.balls}`;
   const paceRow = m.fmt === "t20"
     ? [
-        { text: "▶️ 1 Over", callback_data: `tr:play:${uid}:1` },
-        { text: "⏩ 3 Overs", callback_data: `tr:play:${uid}:3` },
-        { text: "⏩ 5 Overs", callback_data: `tr:play:${uid}:5` }
+        { text: "▶️ 1 Over", callback_data: `tr:play:${uid}:1:${lk}` },
+        { text: "⏩ 3 Overs", callback_data: `tr:play:${uid}:3:${lk}` },
+        { text: "⏩ 5 Overs", callback_data: `tr:play:${uid}:5:${lk}` },
       ]
     : [
-        { text: "▶️ 1 Over", callback_data: `tr:play:${uid}:1` },
-        { text: "⏩ 5 Overs", callback_data: `tr:play:${uid}:5` },
-        { text: m.fmt === "test" ? "⏭️ Session" : "⏭️ Phase", callback_data: `tr:play:${uid}:99` }
+        { text: "▶️ 1 Over", callback_data: `tr:play:${uid}:1:${lk}` },
+        { text: "⏩ 5 Overs", callback_data: `tr:play:${uid}:5:${lk}` },
+        { text: m.fmt === "test" ? "⏭ Session" : "⏭ Phase", callback_data: `tr:play:${uid}:99:${lk}` },
       ];
 
   const rows = [];
@@ -1571,6 +1576,11 @@ export async function handleClubTourCallback(env, origin, cb) {
     if (m.phase !== "live") return toast("Match is not live!", true);
     const paceReq = parseInt(parts[3] || "1", 10);
     const inn = m.innings[m.innIdx];
+        const expInn = parts[4] !== undefined ? parseInt(parts[4], 10) : null;
+    const expBalls = parts[5] !== undefined ? parseInt(parts[5], 10) : null;
+    if (expInn !== null && (m.innIdx !== expInn || inn.balls !== expBalls)) {
+      return toast("⏳ Already simulated!", false);
+    }
     let oversToRun = paceReq;
     if (paceReq >= 99) {
       if (m.fmt === "test") {
