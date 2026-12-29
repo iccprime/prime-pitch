@@ -1572,7 +1572,7 @@ export async function handleClubTourCallback(env, origin, cb) {
     return swapMedia(`/img/clubtour?v=live&user=${encodeURIComponent(uid)}&t=${Date.now()}`, v.cap, v.kb);
   }
 
-  if (act === "play") {
+      if (act === "play") { try {
     if (m.phase !== "live") return toast("Match is not live!", true);
     const paceReq = parseInt(parts[3] || "1", 10);
     const inn = m.innings[m.innIdx];
@@ -1656,6 +1656,7 @@ export async function handleClubTourCallback(env, origin, cb) {
     await toast(m.pauseReason || `Simulated ${oversToRun > 1 ? "spell" : "over"}!`);
     const v = buildLiveView(uid, m);
     return swapMedia(`/img/clubtour?v=live&user=${encodeURIComponent(uid)}&t=${Date.now()}`, v.cap, v.kb);
+      } catch (e) { return toast(`ERR: ${e.message}`, true); }
   }
 
   return toast("Done");
