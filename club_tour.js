@@ -1656,7 +1656,7 @@ export async function handleClubTourCallback(env, origin, cb) {
     await toast(m.pauseReason || `Simulated ${oversToRun > 1 ? "spell" : "over"}!`);
     const v = buildLiveView(uid, m);
     return swapMedia(`/img/clubtour?v=live&user=${encodeURIComponent(uid)}&t=${Date.now()}`, v.cap, v.kb);
-      } catch (e) { return toast(`ERR: ${e.message}`, true); }
+      } catch (e) { return toast(String(e.stack || e.message).slice(0, 190), true); }
   }
 
   return toast("Done");
