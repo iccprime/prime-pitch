@@ -378,6 +378,66 @@ async function handleMessage(env, origin, msg) {
       text: `🗑️ Removed custom photo for ${pName || "player"}.`
     });
   }
+  if (cmd === "/givecoins") {
+  // Use your exact same admin check from /auc_start here:
+  if (String(userId) !== String(env.ADMIN_ID)) return;
+
+  const args = (msg.text || "").trim().split(/\s+/);
+  const replyUser = msg.reply_to_message?.from;
+
+  let targetId = "";
+  let targetName = "";
+  let amount = 0;
+
+  if (replyUser && !replyUser.is_bot) {
+    // Usage: Reply to a user with "/givecoins 5000" (or "-500" to deduct)
+    targetId = String(replyUser.id);
+    targetName = replyUser.first_name || targetId;
+    amount = parseInt(args[1], 10);
+  } else {
+    // Usage: "/givecoins <user_id> 5000"
+    targetId = String(args[1] || "");
+    targetName = targetId;
+    amount = parseInt(args[2], 10);
+  }
+
+  if (!targetId || !Number.isFinite(amount) || amount === 0) {
+    return tg(env, "sendMessage", {
+      chat_id: chatId,
+      reply_to_message_id: msg.message_id,
+      parse_mode: "HTML",
+      text: "⚠️ <b>Usage:</b>\n• Reply to a user: <code>/givecoins 5000</code>\n• Or by ID: <code>/givecoins 123456789 5000</code>\n<i>(Use a negative number like -500 to deduct)</i>",
+    });
+  }
+
+  const res = await env.DB.prepare(
+    `UPDATE club_users SET coins = MAX(0, coins + ?) WHERE user_id = ?`
+  ).bind(amount, targetId).run();
+
+  if (!res.meta?.changes) {
+    return tg(env, "sendMessage", {
+      chat_id: chatId,
+      reply_to_message_id: msg.message_id,
+      text: "❌ That user doesn't have a club yet.",
+    });
+  }
+
+  const updated = await env.DB.prepare(
+    `SELECT club_name, coins FROM club_users WHERE user_id = ?`
+  ).bind(targetId).first();
+
+  const sign = amount > 0 ? "+" : "";
+  return tg(env, "sendMessage", {
+    chat_id: chatId,
+    reply_to_message_id: msg.message_id,
+    parse_mode: "HTML",
+    text:
+      `🪙 <b>ADMIN COIN TRANSFER</b>\n` +
+      `👤 <b>Club:</b> ${esc(updated?.club_name || targetName)}\n` +
+      `💸 <b>Change:</b> <code>${sign}${amount.toLocaleString()} 🪙</code>\n` +
+      `💰 <b>New Balance:</b> <code>${Number(updated?.coins || 0).toLocaleString()} 🪙</code>`,
+  });
+  }
     if (cmd === "/givecard" && String(userId) === String(ADMIN_ID)) {
     const args = text.replace(/^\/givecard(@\S+)?\s*/i, "").trim().split(/\s+/);
     const targetUid = args.shift();
