@@ -433,7 +433,7 @@ async function handleMessage(env, origin, msg) {
     parse_mode: "HTML",
     text:
       `🪙 <b>ADMIN COIN TRANSFER</b>\n` +
-      `👤 <b>Club:</b> ${esc(updated?.club_name || targetName)}\n` +
+            `👤 <b>Club:</b> ${String(updated?.club_name || targetName).replace(/[<>&]/g, "")}\n` +
       `💸 <b>Change:</b> <code>${sign}${amount.toLocaleString()} 🪙</code>\n` +
       `💰 <b>New Balance:</b> <code>${Number(updated?.coins || 0).toLocaleString()} 🪙</code>`,
   });
