@@ -708,7 +708,7 @@ function advanceInningsOrFinish(m) {
   if (m.fmt !== "test") {
     if (m.innIdx === 0) {
             const nb = inn.bowlSide, nbl = inn.batSide, nextOv = inn.maxOvers;
-      m.innings.push(createInningsState(nb, nbl, nb === "user" ? m.userXI : m.aiXI, nbl === "user" ? m.userXI : m.aiXI, nextOv, inn.runs + 1));
+            m.innings.push(createInningsState(nb, nbl, nb === "user" ? m.userXI : m.aiXI, nbl === "user" ? m.userXI : m.aiXI, nextOv, inn.runs + 1));
       m.innIdx = 1; m.selBowler = -1;
       m.log.unshift(`🔄 INNINGS BREAK! Target: ${inn.runs + 1} in ${nextOv} ov.`);
       return true;
