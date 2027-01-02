@@ -364,10 +364,33 @@ function buildLiveKeyboard(g, p, teams, confirmFill = false) {
   return { inline_keyboard: rows };
 }
 
-function triggerSelfChainTick(origin, chatId, aucId, lotId, bidCount, delayMs, ctx) {
-  const url = `${origin}/auc/tick?chat=${encodeURIComponent(chatId)}&auc=${encodeURIComponent(aucId)}&lot=${encodeURIComponent(lotId)}&bc=${bidCount}&d=${delayMs}`;
-  const req = fetch(url, { method: "POST" }).catch(() => {});
-  if (ctx?.waitUntil) ctx.waitUntil(req);
+function triggerSelfChainTick(env, origin, chatId, aucId, lotId, bidCount, delayMs, ctx) {
+  const run = async () => {
+    const steps = [
+      { wait: 4000, label: "🟡 <b>GOING ONCE... (8s)</b>" },
+      { wait: 4000, label: "🔴 <b>GOING TWICE... (4s) — LAST CHANCE!</b>" },
+      { wait: 4000, label: null },
+    ];
+    for (const s of steps) {
+      await sleep(s.wait);
+      const g = await getGame(env, chatId);
+      if (!g || g.status !== "live" || g.auc_id !== aucId || g.lot_id !== lotId || g.bid_count !== bidCount) return;
+      if (s.label) {
+        const p = unpackAucPlayer(g.cur_pid);
+        const teams = parseJson(g.teams_json, {});
+        if (p) {
+          const cap = buildLiveCaption(g, p, teams).replace(/⏱️ Auto-Hammer:.*$/m, `⏱️ ${s.label}`);
+          await tg(env, "editMessageCaption", {
+            chat_id: chatId, message_id: g.msg_id, parse_mode: "HTML",
+            caption: cap, reply_markup: buildLiveKeyboard(g, p, teams)
+          });
+        }
+      } else {
+        await resolveCurrentLot(env, origin, g, ctx);
+      }
+    }
+  };
+  if (ctx?.waitUntil) ctx.waitUntil(run());
 }
 
 export async function handlePAucTick(env, origin, url, ctx) {
@@ -434,7 +457,7 @@ async function launchNextLot(env, origin, g, ctx) {
     g.msg_id = res.result.message_id;
     await saveGame(env, g);
   }
-  triggerSelfChainTick(origin, g.chat_id, g.auc_id, g.lot_id, 0, HAMMER_MS, ctx);
+    triggerSelfChainTick(env, origin, g.chat_id, g.auc_id, g.lot_id, 0, HAMMER_MS, ctx);
 }
 
 async function resolveCurrentLot(env, origin, g, ctx) {
@@ -640,7 +663,7 @@ export async function handlePAucCallback(env, origin, cb, ctx) {
       chat_id: chatId, message_id: g.msg_id, parse_mode: "HTML",
       caption: buildLiveCaption(g, p, teams), reply_markup: buildLiveKeyboard(g, p, teams)
     });
-    return triggerSelfChainTick(origin, chatId, g.auc_id, g.lot_id, g.bid_count, HAMMER_MS, ctx);
+        return triggerSelfChainTick(env, origin, chatId, g.auc_id, g.lot_id, g.bid_count, HAMMER_MS, ctx);
   }
 
   // 6. PAUSE / RESUME (HOST)
