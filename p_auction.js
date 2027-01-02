@@ -1,5 +1,13 @@
 // p_auction.js — Prime Pitch IPL Mega Auction (10 Teams · ₹120Cr · Zero OVR)
-import { esc, randId, tg, cardPngUrl, sendCardPhoto } from "./data.js";
+import { esc, randId, tg as _tg, cardPngUrl, sendCardPhoto as _sendCardPhoto } from "./data.js";
+const sendCardPhoto = (env, chatId, url, cap, kb, fb, rep) => _sendCardPhoto(env, chatId, url, cap, kb, fb, rep, false);
+async function tg(env, method, body) {
+  const res = await _tg(env, method, body);
+  if (!res?.ok && method === "editMessageCaption") {
+    return _tg(env, "editMessageText", { ...body, text: body.caption, caption: undefined });
+  }
+  return res;
+}
 import { fetchPlayerPhoto } from "./hilo.js";
 import { FRANCHISES, SET_NAMES, PAUC_POOL, unpackAucPlayer, buildShuffledAuctionOrder } from "./p_auction_pool.js";
 
@@ -534,6 +542,7 @@ export async function handlePAucCallback(env, origin, cb, ctx) {
 
   const g = await getGame(env, chatId);
   if (!g || g.auc_id !== aucId) return toast("⚠️ This auction session has ended.", true);
+    if (cb.message?.message_id) g.msg_id = cb.message.message_id;
   const teams = parseJson(g.teams_json, {});
 
   // 1. LOBBY JOIN
