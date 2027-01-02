@@ -537,7 +537,7 @@ if (cmd === "/pauclb") return showPAucLb(env, chatId, msg.message_id);
   }
 }
 
-async function handleCallback(env, origin, cb) {
+async function handleCallback(env, origin, cb, ctx) {
   if (MAINTENANCE && String(cb.from?.id) !== ADMIN_ID) {
     return tg(env, "answerCallbackQuery", {
       callback_query_id: cb.id,
@@ -633,7 +633,7 @@ async function deliverTitaniumCard(db, userId, card) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
             bindPhotoEnv(env);
       const url = new URL(request.url);
@@ -751,7 +751,7 @@ if (url.pathname === "/img/pauc") {
       if (url.pathname === "/webhook" && request.method === "POST") {
         const update = await request.json();
         if (update.message) await handleMessage(env, url.origin, update.message);
-        else if (update.callback_query) await handleCallback(env, url.origin, update.callback_query);
+      else if (update.callback_query) await handleCallback(env, url.origin, update.callback_query, ctx);
         return new Response("OK");
       }
       return new Response("🏏 Prime Pitch Server is running!");
