@@ -161,7 +161,13 @@ export async function startPAuction(env, origin, chatId, userId, name, username,
     return tg(env, "sendMessage", {
       chat_id: chatId,
       reply_to_message_id: replyToId,
-      text: "⚠️ A Mega Auction is already active in this chat! Use /endpauc (Host/Admin) to cancel it.",
+      text: "⚠️ A Mega Auction is already active! If a lot stalled, Host can tap below twice (Pause → Resume) to drop the next lot.",
+      reply_markup: {
+        inline_keyboard: [[
+          { text: "🔄 Kickstart / Resume (Host)", callback_data: `pa:ps:${existing.auc_id}` },
+          { text: "⚡ Fill Bench & Sim (Host)", callback_data: `pa:fbc:${existing.auc_id}` },
+        ]]
+      }
     });
   }
   const aucId = randId().slice(0, 8);
