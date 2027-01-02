@@ -368,39 +368,15 @@ function buildLiveKeyboard(g, p, teams, confirmFill = false) {
 }
 
 function triggerSelfChainTick(env, origin, chatId, aucId, lotId, bidCount, delayMs, ctx) {
+  const waitMs = bidCount === 0 ? 7000 : 5000;
   const run = async () => {
-    const steps = bidCount === 0
-      ? [
-          { wait: 4000, label: "🔴 <b>NO BIDS YET · CLOSING IN 3s!</b>" },
-          { wait: 3000, label: null },
-        ]
-      : [
-          { wait: 2500, label: "🟡 <b>GOING ONCE... GOING TWICE... (2.5s)</b>" },
-          { wait: 2500, label: null },
-        ];
-
-    for (const s of steps) {
-      await sleep(s.wait);
-      const g = await getGame(env, chatId);
-      if (!g || g.status !== "live" || g.auc_id !== aucId || g.lot_id !== lotId || g.bid_count !== bidCount) return;
-      if (s.label) {
-        const p = unpackAucPlayer(g.cur_pid);
-        const teams = parseJson(g.teams_json, {});
-        if (p) {
-          const cap = buildLiveCaption(g, p, teams).replace(/⏱️.*$/m, `⏱️ ${s.label}`);
-          await tg(env, "editMessageCaption", {
-            chat_id: chatId, message_id: g.msg_id, parse_mode: "HTML",
-            caption: cap, reply_markup: buildLiveKeyboard(g, p, teams)
-          });
-        }
-      } else {
-        await resolveCurrentLot(env, origin, g, ctx);
-      }
-    }
+    await sleep(waitMs);
+    const g = await getGame(env, chatId);
+    if (!g || g.status !== "live" || g.auc_id !== aucId || g.lot_id !== lotId || g.bid_count !== bidCount) return;
+    await resolveCurrentLot(env, origin, g, ctx);
   };
   if (ctx?.waitUntil) ctx.waitUntil(run());
 }
-
 
 export async function handlePAucTick(env, origin, url, ctx) {
   const chatId = url.searchParams.get("chat") || "";
@@ -493,6 +469,10 @@ async function resolveCurrentLot(env, origin, g, ctx) {
         `💼 ${t.code} Remaining: <b>${fmtCr(t.purse)}</b> (${t.squad.length}/${MAX_SQUAD})`,
       reply_markup: { inline_keyboard: [] }
     });
+      await tg(env, "sendMessage", {
+      chat_id: g.chat_id, parse_mode: "HTML",
+      text: `🔨 <b>SOLD!</b> ${esc(p.name)} ➡️ ${fInfo(t.code).emoji} <b>${t.code}</b> for <code>${fmtCr(g.cur_bid)}</code>`
+    });
   } else {
     const unsold = parseJson(g.unsold_json, []);
     unsold.push(p.id);
@@ -506,7 +486,11 @@ async function resolveCurrentLot(env, origin, g, ctx) {
       caption: `❌ <b>UNSOLD · ${esc(p.name.toUpperCase())}</b>\n\nBase Price: ${fmtCr(p.bp)} · Moves to Unsold Pool.`,
       reply_markup: { inline_keyboard: [] }
     });
-
+    await tg(env, "sendMessage", {
+      chat_id: g.chat_id, parse_mode: "HTML",
+      text: `❌ <b>UNSOLD:</b> ${esc(p.name)} (${fmtCr(p.bp)})`
+    });
+    
     // Auto-pause if room goes completely silent for 5 consecutive lots
     if (g.consec_unsold >= 5) {
       g.status = "paused";
@@ -574,7 +558,7 @@ export async function handlePAucCallback(env, origin, cb, ctx) {
 
   const g = await getGame(env, chatId);
   if (!g || g.auc_id !== aucId) return toast("⚠️ This auction session has ended.", true);
-    if (cb.message?.message_id) g.msg_id = cb.message.message_id;
+      if ((action === "j" || action === "lv") && cb.message?.message_id) g.msg_id = cb.message.message_id;
   const teams = parseJson(g.teams_json, {});
 
   // 1. LOBBY JOIN
