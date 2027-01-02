@@ -6,7 +6,6 @@ import { startClash, nextClashBall, handleClashCallback, endClash, renderClashSv
 import { CLUB_SQLS, CLUB_MIGRATIONS, showClubHub, claimDaily, runScout, showXiCard, showBench, autoSetXi, renameClub, clubHelpText, handleClubCallback, renderClubCardSvg, renderClubXiSvg, renderClubHubSvg, showClubCareer, renderClubStatsSvg } from "./club.js";
 import { CLUB_MATCH_SQLS, startClubMatch, resumeClubMatch, forfeitClubMatch, handleClubMatchCallback, renderMilestoneSvg, renderMatchHudSvg } from "./club_match.js";
 import { CLUB_SHOP_SQLS, showClubShop, showClubMarket, showPackVault, startClubTrade, handleClubShopCallback, handleClubVaultCallback, renderClubShopSvg, sanitizeUserXi, sanitizeAllClubsXi, handleTradeCustomReply } from "./club_shop.js";
-import { PDRAFT_SQLS, startPrimeDraft, handleDraftDeepLinkJoin, showPrimeDraftStatus, endPrimeDraft, handlePrimeDraftCallback, renderPrimeDraftSvg } from "./prime_draft.js";
 import { CLUB_TARGET_SQLS, showClubTarget, handleClubTargetCallback, renderClubTargetSvg } from "./club_target.js";
 import { CLUB_QUEST_SQLS, showClubQuests, handleClubQuestCallback, renderClubQuestsSvg } from "./club_quests.js";
 import { CLUB_TOUR_SQLS, showClubTour, handleClubTourCallback, renderClubTourSvg } from "./club_tour.js";
@@ -36,7 +35,6 @@ const BOT_CMDS = new Set([
   "/clubstats", "/clubhelp", "/play", "/resume", "/forfeit",
   "/clubshop", "/clubmarket", "/clubtrade", "/clubtarget", "/clubquests",
   "/clubtour", "/clubevo", "/clubforge",
-  "/pdraft", "/pdraftlive", "/endpdraft"
 ]);
 
 
@@ -161,7 +159,6 @@ async function handleSetup(env, origin) {
 ...CLUB_SQLS.map((q) => env.DB.prepare(q)),
     ...CLUB_MATCH_SQLS.map((q) => env.DB.prepare(q)),
     ...CLUB_SHOP_SQLS.map((q) => env.DB.prepare(q)),
-        ...PDRAFT_SQLS.map((q) => env.DB.prepare(q)),
     ...CLUB_TARGET_SQLS.map((q) => env.DB.prepare(q)),
           ...CLUB_QUEST_SQLS.map((q) => env.DB.prepare(q)),
      ...CLUB_TOUR_SQLS.map((q) => env.DB.prepare(q)),
@@ -176,9 +173,6 @@ async function handleSetup(env, origin) {
         commands: [
       { command: "club", description: "Open Cricket Club Hub & wallet" },
       { command: "play", description: "Start 1v1 Tactical Club match" },
-                { command: "pdraft", description: "Start 100 Cr Prime Draft Cup (2-10P)" },
-      { command: "pdraftlive", description: "Repost active Prime Draft board" },
-      { command: "endpdraft", description: "Cancel active Prime Draft cup" },
       { command: "clubshop", description: "Vault Packs & 24h Daily Desk" },
       { command: "clubmarket", description: "Live Transfer Market" },
       { command: "clubtrade", description: "Reply to trade bench players" },
@@ -228,10 +222,6 @@ async function handleMessage(env, origin, msg) {
       text: "🛠️ <b>PRIME PITCH · SCHEDULED MAINTENANCE</b>\n\nWe're rolling out economy upgrades, squad balance fixes, and new quest missions. All clubs, cards, and coins remain completely safe.\n\n⏳ <i>Back online shortly. Thank you for your patience.</i>"
     });
     }
-  if (cmd === "/start" && text.includes("pjoin_")) {
-    const cupId = text.split("pjoin_")[1]?.trim().split(/\s+/)[0];
-    if (cupId) return handleDraftDeepLinkJoin(env, origin, userId, name, cupId);
-  }
   
     if (cmd === "/start" || cmd === "/help") {
     const startText =
@@ -472,11 +462,8 @@ async function handleMessage(env, origin, msg) {
       text: res.error ? `❌ ${res.error}` : `🔨 Auction Run #${res.runId} is LIVE!`,
     });
   }
-    if (cmd === "/pdraft") return startPrimeDraft(env, origin, chatId, userId, name, msg.message_id);
-  if (cmd === "/pdraftlive") return showPrimeDraftStatus(env, origin, chatId);
     if (cmd === "/clubquests") return showClubQuests(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/clubtour") { await sanitizeUserXi(env, userId); return showClubTour(env, origin, chatId, userId, name, msg.message_id); }
-  if (cmd === "/endpdraft") return endPrimeDraft(env, chatId, name);
   if (cmd === "/pcard") {
     const target = msg.reply_to_message?.from && !msg.reply_to_message.from.is_bot ? msg.reply_to_message.from : msg.from;
     const tId = String(target.id);
@@ -554,7 +541,6 @@ async function handleCallback(env, origin, cb) {
     if (data.startsWith("cm:")) return handleClubMatchCallback(env, origin, cb);
     if (data.startsWith("cs:")) return handleClubShopCallback(env, origin, cb);
     if (data.startsWith("cv:")) return handleClubVaultCallback(env, origin, cb);
-    if (data.startsWith("pd:")) return handlePrimeDraftCallback(env, origin, cb);
     if (data.startsWith("ct:")) return handleClubTargetCallback(env, origin, cb);
     if (data.startsWith("cq:")) return handleClubQuestCallback(env, origin, cb);
     if (data.startsWith("tr:")) return handleClubTourCallback(env, origin, cb);
@@ -687,10 +673,6 @@ export default {
         }
           if (url.pathname === "/img/clubshop") {
       const svg = await renderClubShopSvg(env, url.searchParams);
-      return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
-          }
-          if (url.pathname === "/img/pdraft") {
-      const svg = await renderPrimeDraftSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
           }
           if (url.pathname === "/img/clubtarget") {
