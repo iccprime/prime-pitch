@@ -304,8 +304,8 @@ function buildPurseStrip(teams) {
   for (let i = 0; i < list.length; i += 2) {
     const a = list[i];
     const b = list[i + 1];
-    const sA = `${fInfo(a.code).emoji} ${a.code} ₹${a.purse.toFixed(1)}Cr (${a.squad.length}/${MAX_SQUAD})`;
-    const sB = b ? ` · ${fInfo(b.code).emoji} ${b.code} ₹${b.purse.toFixed(1)}Cr (${b.squad.length}/${MAX_SQUAD})` : "";
+    const sA = `${fInfo(a.code).emoji} <b>${a.code}</b> ₹${a.purse.toFixed(1)} (${a.squad.length})`;
+    const sB = b ? `  │  ${fInfo(b.code).emoji} <b>${b.code}</b> ₹${b.purse.toFixed(1)} (${b.squad.length})` : "";
     rows.push(sA + sB);
   }
   return rows.join("\n");
@@ -315,23 +315,26 @@ function buildLiveCaption(g, p, teams) {
   const setLabel = SET_NAMES[p.set] || `SET ${p.set}`;
   const nat = p.os ? "✈️ OS" : "🇮🇳 IND";
   const leadTeam = g.cur_team ? teams[g.cur_team] : null;
-  const bidBlock = leadTeam
-    ? `💰 <b>CURRENT BID: ${fmtCr(g.cur_bid)}</b>\n👑 <b>LEADING:</b> ${fInfo(leadTeam.code).emoji} <b>${leadTeam.code}</b> (${ownerLabel(leadTeam)})`
-    : `💰 <b>BASE PRICE: ${fmtCr(p.bp)}</b>\n👑 <b>LEADING:</b> <i>Awaiting opening bid...</i>`;
 
-  const statusLine = g.status === "paused"
-    ? `⏸️ <b>AUCTION PAUSED BY HOST</b>`
-    : `⏱️ Auto-Hammer: <b>12s</b> after last bid`;
+  const bidBox = leadTeam
+    ? `💰 <b>CURRENT BID:</b> <code>${fmtCr(g.cur_bid)}</code>\n` +
+      `👑 <b>LEADING:</b> ${fInfo(leadTeam.code).emoji} <b>${leadTeam.code}</b> · ${ownerLabel(leadTeam)}\n` +
+      `⏱️ <b>5s</b> Hammer Active`
+    : `🏷️ <b>BASE PRICE:</b> <code>${fmtCr(p.bp)}</code>\n` +
+      `📢 <b>STATUS:</b> <i>Open for bids!</i>\n` +
+      `⏱️ <b>7s</b> Unsold Timer`;
+
+  const statusLine = g.status === "paused" ? `\n⏸️ <b>PAUSED BY HOST</b>` : "";
 
   return (
     `🔨 <b>LOT #${String(g.lot_idx + 1).padStart(2, "0")} · ${esc(p.name.toUpperCase())}</b>\n` +
-    `${setLabel} · ${nat} · ${p.role}\n\n` +
-    `${bidBlock}\n` +
-    `${statusLine}\n\n` +
-    `💼 <b>LIVE PURSES</b>\n` +
-    `${buildPurseStrip(teams)}`
+    `<i>${setLabel} · ${nat} · ${p.role}</i>\n\n` +
+    `<blockquote>${bidBox}${statusLine}</blockquote>\n\n` +
+    `💼 <b>PURSES (₹ Cr · Squad)</b>\n` +
+    `<blockquote>${buildPurseStrip(teams)}</blockquote>`
   );
 }
+
 
 function buildLiveKeyboard(g, p, teams, confirmFill = false) {
   const nextBid = g.cur_team ? round2(g.cur_bid + nextIncrement(g.cur_bid)) : p.bp;
@@ -366,11 +369,16 @@ function buildLiveKeyboard(g, p, teams, confirmFill = false) {
 
 function triggerSelfChainTick(env, origin, chatId, aucId, lotId, bidCount, delayMs, ctx) {
   const run = async () => {
-    const steps = [
-      { wait: 4000, label: "🟡 <b>GOING ONCE... (8s)</b>" },
-      { wait: 4000, label: "🔴 <b>GOING TWICE... (4s) — LAST CHANCE!</b>" },
-      { wait: 4000, label: null },
-    ];
+    const steps = bidCount === 0
+      ? [
+          { wait: 4000, label: "🔴 <b>NO BIDS YET · CLOSING IN 3s!</b>" },
+          { wait: 3000, label: null },
+        ]
+      : [
+          { wait: 2500, label: "🟡 <b>GOING ONCE... GOING TWICE... (2.5s)</b>" },
+          { wait: 2500, label: null },
+        ];
+
     for (const s of steps) {
       await sleep(s.wait);
       const g = await getGame(env, chatId);
@@ -379,7 +387,7 @@ function triggerSelfChainTick(env, origin, chatId, aucId, lotId, bidCount, delay
         const p = unpackAucPlayer(g.cur_pid);
         const teams = parseJson(g.teams_json, {});
         if (p) {
-          const cap = buildLiveCaption(g, p, teams).replace(/⏱️ Auto-Hammer:.*$/m, `⏱️ ${s.label}`);
+          const cap = buildLiveCaption(g, p, teams).replace(/⏱️.*$/m, `⏱️ ${s.label}`);
           await tg(env, "editMessageCaption", {
             chat_id: chatId, message_id: g.msg_id, parse_mode: "HTML",
             caption: cap, reply_markup: buildLiveKeyboard(g, p, teams)
@@ -392,6 +400,7 @@ function triggerSelfChainTick(env, origin, chatId, aucId, lotId, bidCount, delay
   };
   if (ctx?.waitUntil) ctx.waitUntil(run());
 }
+
 
 export async function handlePAucTick(env, origin, url, ctx) {
   const chatId = url.searchParams.get("chat") || "";
