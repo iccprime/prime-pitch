@@ -6,6 +6,7 @@ import { startClash, nextClashBall, handleClashCallback, endClash, renderClashSv
 import { CLUB_SQLS, CLUB_MIGRATIONS, showClubHub, claimDaily, runScout, showXiCard, showBench, autoSetXi, renameClub, clubHelpText, handleClubCallback, renderClubCardSvg, renderClubXiSvg, renderClubHubSvg, showClubCareer, renderClubStatsSvg } from "./club.js";
 import { CLUB_MATCH_SQLS, startClubMatch, resumeClubMatch, forfeitClubMatch, handleClubMatchCallback, renderMilestoneSvg, renderMatchHudSvg } from "./club_match.js";
 import { CLUB_SHOP_SQLS, showClubShop, showClubMarket, showPackVault, startClubTrade, handleClubShopCallback, handleClubVaultCallback, renderClubShopSvg, sanitizeUserXi, sanitizeAllClubsXi, handleTradeCustomReply } from "./club_shop.js";
+import { PAUC_SQLS, startPAuction, handlePAucJoinCmd, handlePAucSubCmd, endPAuction, showPAucPurse, showPAucSquad, showPAucStats, showPAucLb, handlePAucCallback, handlePAucTick, renderPAucSvg } from "./p_auction.js";
 import { CLUB_TARGET_SQLS, showClubTarget, handleClubTargetCallback, renderClubTargetSvg } from "./club_target.js";
 import { CLUB_QUEST_SQLS, showClubQuests, handleClubQuestCallback, renderClubQuestsSvg } from "./club_quests.js";
 import { CLUB_TOUR_SQLS, showClubTour, handleClubTourCallback, renderClubTourSvg } from "./club_tour.js";
@@ -35,6 +36,7 @@ const BOT_CMDS = new Set([
   "/clubstats", "/clubhelp", "/play", "/resume", "/forfeit",
   "/clubshop", "/clubmarket", "/clubtrade", "/clubtarget", "/clubquests",
   "/clubtour", "/clubevo", "/clubforge",
+  "/pauc", "/paucjoin", "/paucsub", "/endpauc", "/ppurse", "/psquad", "/paucstats", "/pauclb",
 ]);
 
 
@@ -163,6 +165,7 @@ async function handleSetup(env, origin) {
           ...CLUB_QUEST_SQLS.map((q) => env.DB.prepare(q)),
      ...CLUB_TOUR_SQLS.map((q) => env.DB.prepare(q)),
           ...CLUB_EVO_SQLS.map((q) => env.DB.prepare(q)),
+    ...PAUC_SQLS.map((q) => env.DB.prepare(q)),
      ...CLUB_FORGE_SQLS.map((q) => env.DB.prepare(q)),
           ...CLUB_TOUR_PROGRESS_SQLS.map((q) => env.DB.prepare(q)),
           ...CLUB_DUEL_SQLS.map((q) => env.DB.prepare(q))
@@ -307,6 +310,14 @@ async function handleMessage(env, origin, msg) {
     if (cmd === "/packs" || cmd === "/clubpacks") return showPackVault(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/clubmarket") return showClubMarket(env, origin, chatId, userId, name, msg.message_id);
   if (cmd === "/clubtrade") return startClubTrade(env, chatId, userId, name, msg);
+  if (cmd === "/pauc") return startPAuction(env, origin, chatId, userId, name, msg.from.username || "", msg.message_id);
+if (cmd === "/paucjoin") return handlePAucJoinCmd(env, chatId, userId, name, msg.from.username || "", text, msg.message_id);
+if (cmd === "/paucsub") return handlePAucSubCmd(env, chatId, userId, msg, await isChatAdmin(env, chatId, userId));
+if (cmd === "/endpauc") return endPAuction(env, chatId, userId, name, await isChatAdmin(env, chatId, userId));
+if (cmd === "/ppurse") return showPAucPurse(env, origin, chatId, msg.message_id);
+if (cmd === "/psquad") return showPAucSquad(env, origin, chatId, userId, text, msg.message_id);
+if (cmd === "/paucstats") return showPAucStats(env, chatId, userId, name, msg.message_id);
+if (cmd === "/pauclb") return showPAucLb(env, chatId, msg.message_id);
     if (cmd === "/clubtarget") return showClubTarget(env, origin, chatId, userId, name, text.replace(/^\/clubtarget(?:@\S+)?\s*/i, ""), msg.message_id);
     if (cmd === "/clubevo") return showClubEvo(env, origin, chatId, userId, name, msg.message_id);
     if (cmd === "/clubforge") return showClubForge(env, origin, chatId, userId, name, msg.message_id);
@@ -545,6 +556,7 @@ async function handleCallback(env, origin, cb) {
     if (data.startsWith("cq:")) return handleClubQuestCallback(env, origin, cb);
     if (data.startsWith("tr:")) return handleClubTourCallback(env, origin, cb);
     if (data.startsWith("ev:")) return handleClubEvoCallback(env, origin, cb);
+  if (data.startsWith("pa:")) return handlePAucCallback(env, origin, cb, ctx);
     if (data.startsWith("fg:")) return handleClubForgeCallback(env, origin, cb);
     if (data.startsWith("tgb:")) return handleTourGlobalCallback(env, origin, cb);
     if (data.startsWith("dl:")) return handleClubDuelCallback(env, origin, cb);
@@ -700,6 +712,13 @@ export default {
       const svg = await renderClubEvoSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
           }
+      if (url.pathname === "/auc/tick" && request.method === "POST") {
+  return handlePAucTick(env, url.origin, url, ctx);
+}
+if (url.pathname === "/img/pauc") {
+  const svg = await renderPAucSvg(env, url.searchParams);
+  return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
+}
               if (url.pathname === "/img/clubforge") {
       const svg = await renderClubForgeSvg(env, url.searchParams);
       return new Response(svg, { headers: { "Content-Type": "image/svg+xml" } });
